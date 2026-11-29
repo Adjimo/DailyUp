@@ -15,22 +15,13 @@ import { prefetchCaracs } from '../pages/caracs-card.js';
 // puis elle apparaît en glissant depuis le côté d'où l'on vient. Le défilement revient en haut
 // pendant que la page est invisible : jamais de saut visible.
 let navToken = 0;
-let iconsPreloaded = false;
 const reduceMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 function syncTabs(route) {
   document.querySelectorAll('.tab').forEach(t => {
     const isActive = t.dataset.route === route;
     t.classList.toggle('active', isActive);
-    // Swap entre version colorée (active) et version monochrome (inactive)
-    const img = t.querySelector('.tab-icon');
-    const iconName = t.dataset.icon;
-    if (img && iconName) {
-      if (!iconsPreloaded) { new Image().src = `icons/ui/${iconName}.png?v=8`; new Image().src = `icons/ui/${iconName}-mono.png?v=8`; }
-      img.src = isActive ? `icons/ui/${iconName}.png?v=8` : `icons/ui/${iconName}-mono.png?v=8`;
-    }
   });
-  iconsPreloaded = true;
 }
 
 // Données à charger avant d'afficher la page (évite qu'un bloc n'apparaisse après coup).

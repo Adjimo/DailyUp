@@ -53,7 +53,7 @@ const ICONS = {
 };
 
 // Palette chaude et variée : jaunes, ambres, orangés, terres, rosés, sables. Aucun bleu, violet ni vert.
-export const COLORS = {
+const BASE_COLORS = {
   run: '#E0794A', bolt: '#F4D06F', books: '#C99A5B', book: '#D9B77E', chip: '#D4735F', globe: '#D9728F',
   pen: '#D68F86', stopwatch: '#E3C07A', warning: '#F0A030', chart: '#D08A5A', moon: '#E8D3A0', calendar: '#C9A27A',
   sigma: '#E39A3B', atom: '#D2694B', mountain: '#B98A5C', peak: '#C4A27A', sunrise: '#F09A5B', scale: '#BBA677', cycle: '#E8B25E', gear: '#C9A27A',
@@ -64,6 +64,14 @@ export const COLORS = {
   close: 'currentColor', tick: 'currentColor', chevr: 'currentColor', chevl: 'currentColor', chevu: 'currentColor', chevd: 'currentColor',
   up: '#E8A13A', down: '#c4584a',
 };
+
+// Recoloration par la palette choisie (DUPalette, js/palette.js) ; avertissement, hausse et baisse gardent leur sens.
+const FIXED = new Set(['warning', 'up', 'down', 'close', 'tick', 'chevr', 'chevl', 'chevu', 'chevd']);
+const tintC = (c) => (typeof window !== 'undefined' && window.DUPalette && c[0] === '#') ? (window.DUPalette.fit ? window.DUPalette.fit(window.DUPalette.tint(c)) : window.DUPalette.tint(c)) : c;
+// Icônes à couleur de rôle par palette (voir palette.js, `sec`) ; les autres restent teintées. Cuivre : couleurs d'origine.
+const ICON_ROLE = { sigma: 'maths', atom: 'physique', chip: 'si', globe: 'langues', pen: 'lettres', run: 'sport', boot: 'sport', mountain: 'sport', peak: 'sport', moon: 'nuit', trophy: 'or', star: 'or', sparkles: 'or', bolt: 'or' };
+const roleC = (k) => (typeof window !== 'undefined' && window.DUPalette?.role && ICON_ROLE[k]) ? window.DUPalette.role(ICON_ROLE[k]) : null;
+export const COLORS = Object.fromEntries(Object.entries(BASE_COLORS).map(([k, v]) => [k, FIXED.has(k) ? v : (roleC(k) || tintC(v))]));
 
 // Matières : une icône par matière, donc une couleur unique, exposée en classes CSS réutilisables
 // (.subj-<matière> { --sc, color }, .c-<icône> { color }) et en variables (--c-<icône>) injectées ci-dessous.
