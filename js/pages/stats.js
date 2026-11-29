@@ -26,6 +26,7 @@ export function statsStartKey(logs) {
   if (first && first < start) start = first;
   return start < STATS_FLOOR ? STATS_FLOOR : start;
 }
+const tn = (c) => window.DUPalette ? window.DUPalette.tint(c) : c;
 const longDate = (k) => new Date(k + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 // Semaine « de cours » : lundi → vendredi sans vacances ni jour férié, hors révisions / concours / allégé.
 function isCourseWeek(wk) {
@@ -154,14 +155,14 @@ export function renderStats(root) {
 const isLight = () => document.documentElement.dataset.theme === 'light';
 export const CHART_COLORS = {
   get text() { return isLight() ? '#5E5242' : '#B8B2A7'; },
-  get textMute() { return isLight() ? '#857A68' : '#8C8579'; },
+  get textMute() { return isLight() ? '#6B6150' : '#9A9388'; },
   get grid() { return isLight() ? 'rgba(90, 70, 40, 0.14)' : 'rgba(187, 166, 119, 0.12)'; },
-  get gold() { return isLight() ? '#8E5128' : '#E3B089'; },
-  get goldFade() { return isLight() ? 'rgba(142, 81, 40, 0.16)' : 'rgba(230,195,106, 0.18)'; },
-  warm: '#D08A4E',
-  cool: '#C8814A',
-  violet: '#b0705a',
-  pink: '#B5703B',
+  get gold() { return tn(isLight() ? '#8E5128' : '#E3B089'); },
+  get goldFade() { const h = tn(isLight() ? '#8E5128' : '#E6C36A'); return `rgba(${parseInt(h.substr(1, 2), 16)},${parseInt(h.substr(3, 2), 16)},${parseInt(h.substr(5, 2), 16)},${isLight() ? 0.16 : 0.18})`; },
+  get warm() { return tn('#D08A4E'); },
+  get cool() { return tn('#C8814A'); },
+  get violet() { return tn('#b0705a'); },
+  get pink() { return tn('#B5703B'); },
   get bg() { return isLight() ? '#FBF8F2' : '#1E1E1E'; }
 };
 
@@ -175,7 +176,7 @@ export function chartCommonOptions() {
         backgroundColor: 'rgba(20,20,19,0.95)',
         titleColor: CHART_COLORS.gold,
         bodyColor: '#f0eee6',
-        borderColor: 'rgba(230,195,106,0.2)',
+        borderColor: (() => { const c = tn('#E6C36A'); return `rgba(${[1, 3, 5].map(i => parseInt(c.substr(i, 2), 16)).join(',')},0.2)`; })(),
         borderWidth: 1,
         padding: 10,
         displayColors: true,
@@ -226,8 +227,7 @@ export function renderVO2maxChart(acts) {
   const data = points.map(p => p.vo2);
   const ctxC = ctx.getContext('2d');
   const grad = ctxC.createLinearGradient(0, 0, 0, 160);
-  grad.addColorStop(0, 'rgba(200,129,74, 0.4)');
-  grad.addColorStop(1, 'rgba(200,129,74, 0)');
+  { const c = tn('#C8814A'); const rgb = [1, 3, 5].map(i => parseInt(c.substr(i, 2), 16)).join(','); grad.addColorStop(0, `rgba(${rgb}, 0.4)`); grad.addColorStop(1, `rgba(${rgb}, 0)`); }
   State.charts.vo2 = new Chart(ctx, {
     type: 'line',
     data: {
@@ -241,7 +241,7 @@ export function renderVO2maxChart(acts) {
         tension: 0.35,
         pointRadius: 4,
         pointHoverRadius: 6,
-        pointBackgroundColor: '#E3B089',
+        pointBackgroundColor: tn('#E3B089'),
         pointBorderColor: CHART_COLORS.bg,
         pointBorderWidth: 1.5,
         fill: true

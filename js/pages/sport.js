@@ -2,6 +2,7 @@
 import { formatDate, todayKey, weekKey } from '../core/dates.js';
 import { dbAll, dbAllLive, dbClear, dbDelete, dbPut, isGhostDate } from '../core/db.js';
 import { State } from '../core/state.js';
+import { gamifyOn } from '../features/prefs.js';
 import { awardXp, deriveLevel, removeXp } from '../core/xp.js';
 import { activityTypeIcon, activityXp, analyseIntervals, defaultActivityName, detectActivityType, formatDuration, formatPace, parseGpx } from '../features/gpx.js';
 import { recomputeCaracs } from '../features/caracs.js';
@@ -122,7 +123,7 @@ export function renderSport(root) {
         const ok = await deleteActivity(sel);
         if (!ok) return;
         State.currentActivity = State.activities[0] || null;
-        showToast({ type: 'xp', title: 'Sortie supprimée', text: `−${sel.xpAwarded || 0} XP rendus` });
+        showToast({ type: 'xp', title: 'Sortie supprimée', text: gamifyOn() ? `−${sel.xpAwarded || 0} XP rendus` : 'Elle est retirée de tes sorties.' });
         render();
       });
       const toggle = card.querySelector('#details-toggle');
@@ -216,7 +217,11 @@ const MAP_PALETTES = {
     trackHalo: '#B3682F', trackGlow: '#B3682F', trackMain: '#8E5128'
   }
 };
-export const mapPalette = () => MAP_PALETTES[document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'];
+const MAP_TINTED = ['bg', 'water', 'wood', 'grass', 'building', 'buildingLine', 'roadMinor', 'roadSecondary', 'roadPrimary', 'bounds', 'label', 'halo', 'trackHalo', 'trackGlow', 'trackMain'];   // toute la carte suit la palette (les gris neutres ne bougent pas)
+export const mapPalette = () => {
+  const base = MAP_PALETTES[document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'];
+  return window.DUPalette ? { ...base, ...Object.fromEntries(MAP_TINTED.map(k => [k, window.DUPalette.tint(base[k])])) } : base;
+};
 
 export function buildMapStyle(c = mapPalette()) {
   return {
@@ -459,7 +464,7 @@ function openManualActivity() {
       <div class="dim text-xs mb-1 mt-3">D+ (m, facultatif)</div>
       <input class="input ma-d" type="number" inputmode="numeric" min="0" step="1" placeholder="0" style="width:100%;" />
       <div class="dim text-xs mt-3 ma-sum"></div>
-      <div class="dim text-xs mt-1 ma-err" style="color:#c4584a;"></div>
+      <div class="dim text-xs mt-1 ma-err" style="color:var(--danger);"></div>
     </div>
     <div class="gpx-preview-actions">
       <button class="btn ghost" id="ma-cancel">Annuler</button>

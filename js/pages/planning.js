@@ -14,6 +14,9 @@ import { loadAll } from '../features/seed.js';
 
 import { getCaracSettings, recomputeCaracs, weekGoals } from '../features/caracs.js';
 import { weekGoalsFor } from '../features/work-goals.js';
+import { State } from '../core/state.js';
+import { echeanceForm, examMode, openEcheanceEditor, openEcheances } from './echeances.js';
+import { loadAll as loadAllData } from '../features/seed.js';
 import { DEFAULT_PERIOD_BLOCKS, PLAN_CATS, PLAN_SWATCHES, applyPlanColors, periodBlocksFor, planColor, prefsNow, savePrefs } from '../features/prefs.js';
 
 
@@ -113,10 +116,11 @@ async function buildPlanning(root, rerender) {
     onWeek: go,
     onTitle: () => { view.monday = mondayOf(today); view.day = null; rerender(); },
     onDay: (k) => { view.day = week.days.findIndex(d => d.date === k); rerender(); },
-    dot: (k) => { const d = week.days.find(x => x.date === k); return d.events.length || (d.period?.kind !== 'rest' && (d.info.vacation || d.info.holiday)); }
+    dot: (k) => { const d = week.days.find(x => x.date === k); return d.events.length || examsOn(k).length || (d.period?.kind !== 'rest' && (d.info.vacation || d.info.holiday)); }
   }));
   // Temps libre de la semaine et travail attendu (même calcul que les quêtes : temps libre × % des Options ;
   // avant la 1re semaine « dynamique », l'ancien objectif fixe).
+  if (pendingEcheance) { pendingEcheance = false; setTimeout(() => openEditor(null, week, rerender, { cat: 'echeance' }), 350); }
   const goals = await weekGoalsFor(week.monday);
   const pct = (await getCaracSettings()).workPct;
   const allRest = week.days.every(d => d.period?.kind === 'rest');   // semaine de concours : repos
@@ -147,7 +151,13 @@ async function buildPlanning(root, rerender) {
   }
   const banner = periodBanner(week.days[view.day], rerender);
   if (banner) root.appendChild(banner);
-  root.appendChild(dayList(week.days[view.day], week.mode, (ev) => (ev.type === 'joker' ? openJoker(week, goals, rerender, ev) : openEditor(ev, week, rerender))));
+  for (const x of examsOn(week.days[view.day].date).filter(e => examMode(e) !== 'time')) {   // journées entières et périodes : bandeau (les horaires précis sont des blocs de la grille)
+    const span = x.endDate ? `${parseKey(x.date).getDate()} – ${parseKey(x.endDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}` : null;
+    root.appendChild(el('button', { type: 'button', class: 'pl-card pl-echeance pl-tap', onclick: () => openExam(x, rerender) }, [
+      el('span', { class: 'pl-ech-ico', html: iconHtml(x.icon || 'calendar') }), el('div', { class: 'pl-body' }, [el('div', { class: 'pl-title' }, [x.name, el('span', { class: 'pl-chip' }, span || 'Journée')])])
+    ]));
+  }
+  root.appendChild(dayList(week.days[view.day], week.mode, (ev) => (ev.type === 'joker' ? openJoker(week, goals, rerender, ev) : ev.type === 'echeance' ? openExam(State.exams.find(x => x.id === ev.examId), rerender) : openEditor(ev, week, rerender))));
   root.appendChild(addBtn('Ajouter un créneau', () => openEditor(null, week, rerender), 'pl-add'));
   if (isCurrentWeek(week.monday) && jokers.length < JOKERS_PER_WEEK && jokerChoices(week).length) {
     root.appendChild(el('button', { type: 'button', class: 'add-btn pl-add pl-joker-btn', onclick: () => openJoker(week, goals, rerender) }, [el('span', { class: 'add-plus', html: iconHtml('star') }), ' Utiliser mon joker']));
@@ -212,7 +222,19 @@ async function openJoker(week, goals, rerender, ev = null) {
 // ── Édition d'un créneau (sans jamais toucher à l'emploi du temps de base) ───
 const field = (label, input) => el('label', { class: 'pl-field' }, [el('span', {}, label), input]);
 
-function openEditor(ev, week, rerender) {
+// Toucher une échéance : les concours d'origine ouvrent la liste (interrupteurs), les autres leur éditeur.
+function openExam(x, rerender) {
+  if (!x) return;
+  if (String(x.id).startsWith('exam-')) openEcheances(rerender);
+  else openEcheanceEditor(x, async () => { await loadAllData(); rerender(); });
+}
+// Depuis « + Ajouter une échéance » (page échéances) : le Planning s'ouvre et l'éditeur est déjà sur la catégorie Échéance.
+let pendingEcheance = false;
+export function startNewEcheance() { pendingEcheance = true; }
+
+const dbPutExam = (e) => import('../core/db.js').then(m => m.dbPut('exams', e));
+
+function openEditor(ev, week, rerender, opts = {}) {
   const isNew = !ev;
   const cur = ev || { title: '', start: '', end: '', teacher: '', room: '', date: week.days[view.day].date };
   const dayIdx = cur.date ? Math.max(0, Math.round((parseKey(cur.date) - parseKey(week.monday)) / 86400000)) : view.day;
@@ -222,7 +244,10 @@ function openEditor(ev, week, rerender) {
   const inStart = el('input', { type: 'time', value: cur.start || '' });
   const inEnd = el('input', { type: 'time', value: cur.end || '' });
   const ADD_CATS = PLAN_CATS.filter(c => c.key !== 'libre');   // le temps libre est calculé, on ne l'ajoute pas à la main
-  let curCat = ADD_CATS.some(c => c.key === cur.type) ? cur.type : 'autre';
+  let curCat = ADD_CATS.some(c => c.key === (opts.cat || cur.type)) ? (opts.cat || cur.type) : 'autre';
+  const echForm = echeanceForm(null, { date: cur.date });
+  const fTitle = field('Intitulé', inTitle), fDay = field('Jour', inDay);
+  const syncEch = () => { const e = curCat === 'echeance'; fTitle.hidden = fDay.hidden = timeRow.hidden = e; echForm.node.hidden = !e; if (scopeBox) scopeBox.hidden = hintScope.hidden = e; };
   // Catégories : pastille de couleur à gauche du nom ; les champs proposés dépendent de la catégorie.
   const catBox = el('div', { class: 'pl-cats', role: 'radiogroup', 'aria-label': 'Catégorie' }, ADD_CATS.map(c => el('button', {
     type: 'button', role: 'radio', 'data-k': c.key, class: 'pl-cat' + (c.key === curCat ? ' on' : ''), 'aria-checked': String(c.key === curCat), onclick: () => setCat(c.key)
@@ -232,10 +257,12 @@ function openEditor(ev, week, rerender) {
   const fTeacher = field('Professeur', inTeacher), fRoom = field('Salle', inRoom);
   const showsTeacher = () => curCat === 'cours' || curCat === 'colle';
   const showsRoom = () => curCat === 'cours' || curCat === 'colle' || curCat === 'ds';
+  const timeRow = el('div', { class: 'pl-row2' }, [field('Début', inStart), field('Fin', inEnd)]);
   function setCat(k) {
     const prev = curCat; curCat = k;
     catBox.querySelectorAll('.pl-cat').forEach(b => { const on = b.dataset.k === k; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
     fTeacher.hidden = !showsTeacher(); fRoom.hidden = !showsRoom();
+    syncEch();
     const DEF = { pause: 'Pause repas' };   // intitulé proposé pour ces catégories
     if (DEF[k] && (!inTitle.value.trim() || inTitle.value.trim() === DEF[prev])) inTitle.value = DEF[k];
     else if (!DEF[k] && DEF[prev] && inTitle.value.trim() === DEF[prev]) inTitle.value = '';
@@ -246,6 +273,7 @@ function openEditor(ev, week, rerender) {
     el('button', { class: 'pl-seg active', onclick: (e) => setScope('week', e) }, 'Cette semaine'),
     el('button', { class: 'pl-seg', onclick: (e) => setScope('all', e) }, 'Toutes les semaines')
   ]) : null;
+  const hintScope = el('div', { class: 'pl-hint' }, 'S\u2019applique à :'); if (!scopeBox) hintScope.hidden = true;
   function setScope(v, e) { scope = v; scopeBox.querySelectorAll('.pl-seg').forEach(b => b.classList.toggle('active', b === e.currentTarget)); }
 
   const fields = () => ({ type: curCat, day: Number(inDay.value), start: inStart.value, end: inEnd.value, title: inTitle.value.trim(), teacher: showsTeacher() ? (inTeacher.value.trim() || null) : null, room: showsRoom() ? (inRoom.value.trim() || null) : null });
@@ -254,6 +282,11 @@ function openEditor(ev, week, rerender) {
 
   const save = async () => {
     const f = fields();
+    if (f.type === 'echeance') {   // l'échéance rejoint le store exams (liste de l'Accueil) avec ses propres champs
+      const rec = echForm.build(); if (!rec) return false;
+      await dbPutExam({ ...rec, id: `ech-${Date.now()}`, enabled: true });
+      await loadAllData(); done(); return true;
+    }
     if (!f.title || !f.start || !f.end || f.end <= f.start) { inEnd.classList.add('pl-bad'); return false; }
     const id = `ov-${Date.now()}`;
     if (isNew) await saveOverride({ id, scope, weekKey: week.monday, op: 'add', fields: f, createdAt: stamp() });
@@ -278,21 +311,23 @@ function openEditor(ev, week, rerender) {
       el('button', { class: 'gpx-preview-close', 'aria-label': 'Fermer', onclick: close, html: iconHtml('close') })
     ]),
     el('div', { class: 'pl-form' }, [
-      el('div', { class: 'pl-field' }, [el('span', {}, 'Catégorie'), catBox]), field('Intitulé', inTitle), field('Jour', inDay),
-      el('div', { class: 'pl-row2' }, [field('Début', inStart), field('Fin', inEnd)]),
+      el('div', { class: 'pl-field' }, [el('span', {}, 'Catégorie'), catBox]), fTitle, fDay, echForm.node,
+      timeRow,
       fTeacher, fRoom,
-      scopeBox ? el('div', { class: 'pl-hint' }, 'S\u2019applique à :') : null, scopeBox,
+      hintScope, scopeBox,
       el('button', { class: 'btn full', onclick: save }, 'Enregistrer'),
       !isNew ? el('button', { class: 'btn full danger', onclick: remove }, 'Supprimer') : null,
       (!isNew && ev.modified) ? el('button', { class: 'btn full', onclick: revert }, 'Rétablir l\u2019original') : null
     ])
   ]);
   fTeacher.hidden = !showsTeacher(); fRoom.hidden = !showsRoom();
+  syncEch();
   overlay.appendChild(modal);
   document.body.appendChild(overlay);
 }
 
 // ── Couleurs du planning : une couleur par catégorie (cours, colle, DS, temps libre, autre) ──
+const customPlanColor0 = () => !!prefsNow().planColorsPal && prefsNow().planColorsPal === window.DUPalette?.current();   // couleurs perso encore valables pour la palette affichée
 function openColors(rerender) {
   const close = () => { overlay.remove(); rerender(); };
   const body = el('div', { class: 'pl-form' });
@@ -300,18 +335,18 @@ function openColors(rerender) {
     body.innerHTML = '';
     for (const c of PLAN_CATS) {
       const cur = planColor(c.key);
-      const set = async (v) => { await savePrefs({ planColors: { ...prefsNow().planColors, [c.key]: v } }); applyPlanColors(); draw(); };
+      const set = async (v) => { await savePrefs({ planColors: { ...(customPlanColor0() ? prefsNow().planColors : {}), [c.key]: v }, planColorsPal: window.DUPalette?.current() || null }); applyPlanColors(); draw(); };
       const picker = el('input', { type: 'color', class: 'pl-color-in', value: cur, 'aria-label': `Couleur personnalisée : ${c.label}` });
       picker.addEventListener('change', () => set(picker.value));
       body.appendChild(el('div', { class: 'pl-color-row' }, [
         el('div', { class: 'pl-color-name' }, [el('span', { class: 'pl-color-dot', style: `background:${cur}` }), c.label]),
         el('div', { class: 'pl-swatches' }, [
-          ...PLAN_SWATCHES.map(h => el('button', { type: 'button', class: 'pl-sw' + (h.toLowerCase() === cur.toLowerCase() ? ' on' : ''), style: `background:${h}`, 'aria-label': h, onclick: () => set(h) })),
+          ...PLAN_SWATCHES.map(h0 => { const h = window.DUPalette?.tint(h0) || h0; return el('button', { type: 'button', class: 'pl-sw' + (h.toLowerCase() === cur.toLowerCase() ? ' on' : ''), style: `background:${h}`, 'aria-label': h, onclick: () => set(h) }); }),
           picker
         ])
       ]));
     }
-    body.appendChild(el('button', { class: 'btn full', onclick: async () => { await savePrefs({ planColors: {} }); applyPlanColors(); draw(); } }, 'Couleurs d\u2019origine'));
+    body.appendChild(el('button', { class: 'btn full', onclick: async () => { await savePrefs({ planColors: {}, planColorsPal: null }); applyPlanColors(); draw(); } }, 'Couleurs d\u2019origine'));
   };
   draw();
   const overlay = el('div', { class: 'gpx-preview-overlay', onclick: (e) => { if (e.target === overlay) close(); } });
@@ -326,6 +361,9 @@ function openColors(rerender) {
 
 // ── Périodes à horaires particuliers : bandeau du jour + réglage des horaires ───
 // Concours : repos, aucun objectif. Vacances / révisions : planning simplifié, modèle commun + réglage jour par jour.
+// Échéances actives couvrant une date (jour unique ou plage).
+const examsOn = (date) => State.exams.filter(e => e.enabled !== false && date >= e.date && date <= (e.endDate || e.date));
+
 function periodBanner(day, rerender) {
   const per = day.period;
   if (!per) return null;

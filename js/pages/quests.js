@@ -6,7 +6,7 @@ import { dayKeyFromDate, formatDate, prevWeekKey, todayKey, weekKey, weekStartDa
 import { GHOST_BEFORE, dbAll, dbGet } from '../core/db.js';
 
 import { State } from '../core/state.js';
-import { bedLabelFor, sportOn } from '../features/prefs.js';
+import { bedLabelFor, sportOn, gamifyOn } from '../features/prefs.js';
 
 import { PENALTIES_START, arePenaltiesActive, cancelExcuse, excuseQuestWeek, getMalusExcuses, setSubjectMinutesSmart } from '../features/penalties.js';
 import { recomputeAutoQuests } from '../features/quests.js';
@@ -103,7 +103,7 @@ export async function renderDayDashboard(root, todo) {
   const todayActs = State.activities.filter(a => a.date.slice(0, 10) === dateKey);
   const sportDone = todayActs.length > 0;
 
-  const barColor = wi.ratio < 0.5 ? '#7d7664' : wi.ratio < 1 ? '#E3B089' : '#D08A4E';
+  const barColor = wi.ratio < 0.5 ? '#7d7664' : wi.ratio < 1 ? (window.DUPalette?.tint('#E3B089') || '#E3B089') : (window.DUPalette?.tint('#D08A4E') || '#D08A4E');
 
   let sportBlock = '';
   if (showSport) {
@@ -162,7 +162,7 @@ export async function renderDayDashboard(root, todo) {
           </div>
           <div class="dim text-xs mt-1">
             ${formatMinutes(actualMinutes)} / ${formatHours(goalHours)}
-            ${wi.xp > 0 ? ` · <span style="color:var(--accent);">${wi.xp} XP</span>` : ''}
+            ${wi.xp > 0 && gamifyOn() ? ` · <span style="color:var(--accent);">${wi.xp} XP</span>` : ''}
           </div>
         </div>
         <div class="subjects-grid" id="subjects-grid"></div>
@@ -297,7 +297,7 @@ export async function showRunsExcuseModal(q) {
       </select>
       <label class="dim text-xs" style="display:block; margin:14px 0 6px;">Précision <span id="ex-req"></span></label>
       <input class="input" id="ex-note" type="text" placeholder="ex : grippe, blessure, voyage…" style="width:100%;" />
-      <p class="dim text-xs mt-3">Le malus de cette quête est supprimé pour la semaine choisie. S'il a déjà été appliqué, l'XP est rendue.</p>
+      <p class="dim text-xs mt-3">Le malus de cette quête est supprimé pour la semaine choisie.${gamifyOn() ? " S'il a déjà été appliqué, l'XP est rendue." : ''}</p>
     </div>
     <div class="gpx-preview-actions">
       <button class="btn ghost" id="ex-cancel-excuse">Annuler la justification</button>
@@ -315,7 +315,7 @@ export async function showRunsExcuseModal(q) {
     const ex = excuses[`${w}|${q.id}`];
     const entry = logs[w];
     const bits = [];
-    if (entry?.xp) bits.push(`Malus hebdo appliqué : −${entry.xp} XP`);
+    if (entry?.xp) bits.push(gamifyOn() ? `Malus hebdo appliqué : −${entry.xp} XP` : 'Malus hebdo appliqué');
     if (ex) bits.push(`Déjà justifié (${ex.reason}${ex.note ? ' : ' + escapeHtml(ex.note) : ''})`);
     $('#ex-info').innerHTML = bits.join(' · ') || 'Aucun malus appliqué pour cette semaine.';
     $('#ex-cancel-excuse').style.display = ex ? '' : 'none';
@@ -335,7 +335,7 @@ export async function showRunsExcuseModal(q) {
     await loadAll();
     close();
     render();
-    showToast({ type: 'xp', title: 'Malus justifié', text: refund > 0 ? `+${refund} XP rendus` : 'Aucun malus pour cette semaine' });
+    showToast({ type: 'xp', title: 'Malus justifié', text: refund > 0 ? (gamifyOn() ? `+${refund} XP rendus` : 'Malus retiré') : 'Aucun malus pour cette semaine' });
   });
   onAction($('#ex-cancel-excuse'), async () => {
     await cancelExcuse(q.id, $('#ex-week').value);
