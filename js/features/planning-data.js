@@ -1,5 +1,7 @@
 // Données statiques du planning : groupe 8, option SI (MP* lycée Malherbe 2026-2027).
 // Sources : emploi du temps annuel MPET + planning des DS et des colles.
+// E5.3 : ces constantes ne sont plus lues par le moteur. Elles servent UNIQUEMENT à produire `legacyTimetable()` (migration vers meta.timetable
+// et valeurs par défaut des profils non migrés, via features/timetable-load.js). Données personnelles : à sortir de la version publique en E5.4.
 
 // Jour : 1 = lundi … 6 = samedi.
 // rule : null (chaque semaine) | 'tdsi' (une semaine sur deux) | 'itcTP' | 'itcCours'.
@@ -35,7 +37,6 @@ export const WEEK_STARTS = [
   '2026-11-16', '2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14', '2027-01-04', '2027-01-11',
   '2027-01-18', '2027-01-25', '2027-02-01', '2027-02-08', '2027-02-15', '2027-03-08', '2027-03-15'
 ];
-export function weekIndexOf(monday) { const i = WEEK_STARTS.indexOf(monday); return i < 0 ? null : i; }
 
 // Durées en heures : null = non communiquée.
 const DUR = { physique: 3, maths: 3, anglais: 4, si: 2, francais: null, blanc: null };
@@ -98,10 +99,21 @@ export const COLLES_G10 = {
   15: ['M6', 'P5'], 16: ['M2', 'A5'], 17: ['M11', 'P1'], 18: ['M9', 'A1'], 20: ['M0', 'P6']
 };
 
+// Rotation du groupe 2 (Zoé Foucault, 1re de son trio : 1re plage des oraux blancs, M0 = lundi 7h20, M1 = jeudi 7h20).
+// Source : planning_2026-2027_5.pdf (lecture vérifiée en rejouant le même découpage sur les groupes 8 et 11 : identique aux rotations ci-dessus).
+// La colle de français (F0) tombe la semaine 1.
+export const COLLES_G2 = {
+  0: ['M3', 'A1'], 1: ['M6', 'P5', 'F0'], 2: ['M8', 'A6'], 3: ['M10', 'P4'], 4: ['M13', 'A2'],
+  5: ['M5', 'P1'], 6: ['M1', 'A3'], 7: ['M12', 'P6'], 8: ['M2', 'A0'], 9: ['M7', 'P2'],
+  10: ['M6', 'A6'], 11: ['M11', 'P3'], 12: ['M0', 'A1'], 13: ['M7', 'P4'], 14: ['M10', 'A3'],
+  15: ['M5', 'P0'], 16: ['M13', 'A2'], 17: ['M3', 'P5'], 18: ['M1', 'A6'], 20: ['M5', 'P0']
+};
+
 // Programmes proposés au tutoriel : groupe, rotation de colles et parité du TP ITC (groupes pairs : semaines paires ; impairs : semaines impaires).
 export const COLLE_PROGRAMS = {
   thomas: { label: 'Thomas', group: 8, rotation: COLLES_G8, itcParity: 0 },     // Thomas Bailloux, groupe 8, 1er du trio
   daphne: { label: 'Daphné', group: 11, rotation: COLLES_G11, itcParity: 1 },   // Daphné Myoux, groupe 11, 1re du trio
+  zoe: { label: 'Zoé', group: 2, rotation: COLLES_G2, itcParity: 0 },           // Zoé Foucault, groupe 2, 1re du trio
   // Valentin Jehan, groupe 10, 2e du trio : les oraux blancs passent à la 2e plage (`slots` remplace le créneau de COLLE_SLOTS).
   valentin: { label: 'Valentin', group: 10, rotation: COLLES_G10, itcParity: 0,
     slots: {
@@ -109,3 +121,29 @@ export const COLLE_PROGRAMS = {
       M1: { day: 6, note: 'Oral blanc (2e passage, samedi 7h20)' }
     } }
 };
+
+// ── E5.3 : conversion des constantes ci-dessus en emploi du temps en données (format : core/timetable.js) ────────────────
+// Aucune valeur n'est recalculée : chaque constante est recopiée telle quelle (le test d'or compare 24 combinaisons × 47 semaines à l'ancien moteur figé).
+const RULES = {
+  tdsi: { type: 'every', anchor: TDSI_ANCHOR, days: 14 },
+  itcTP: { type: 'indexParity', key: 'itcParity', last: ITC_TP_LAST_INDEX },
+  itcCours: { type: 'until', date: ITC_COURS_END }
+};
+export function legacyTimetable() {
+  const t = {
+    version: 1,
+    courses: BASE_COURSES.map(({ rule, ...c }) => (rule ? { ...c, rule: RULES[rule] } : { ...c })),
+    weekStarts: [...WEEK_STARTS],
+    ds: {
+      day: DS_DAY, start: DS_START, approxEnd: '17:00',
+      byIndex: DS_BY_INDEX.map(d => (d ? { title: d[0] === 'Concours blanc' ? d[0] : `DS ${d[0]}`, hours: d[1] || null } : null))
+    },
+    colleSlots: Object.fromEntries(Object.entries(COLLE_SLOTS).map(([k, v]) => [k, { ...v }])),
+    programs: Object.fromEntries(Object.entries(COLLE_PROGRAMS).map(([id, p]) => [id, {
+      label: p.label, group: p.group, itcParity: p.itcParity,
+      rotation: Object.fromEntries(Object.entries(p.rotation).map(([i, codes]) => [i, [...codes]])),
+      ...(p.slots ? { slots: Object.fromEntries(Object.entries(p.slots).map(([k, v]) => [k, { ...v }])) } : {})
+    }]))
+  };
+  return JSON.parse(JSON.stringify(t));   // données pures (même forme qu'après un aller-retour par la base)
+}
