@@ -2,8 +2,10 @@
 // Poids de l'historique, échelle des scores, pondérations et cas particuliers sont fixes (voir getCaracSettings).
 // Toute validation passe par saveCaracSettings() : recalcul complet de l'historique.
 import { DEFAULT_SETTINGS, getCaracSettings, saveCaracSettings } from '../features/caracs.js';
+import { getModel, epochAt } from '../features/model.js';
 import { el, showToast } from '../ui/helpers.js';
 import { iconHtml } from '../ui/icons.js';
+import { askConfirm } from '../ui/sheet.js';
 
 // Répartition du travail entre matières (poids en %, normalisés) ; l'objectif en heures vient du temps libre × % de travail.
 const SUBJECT_LABELS = { maths: 'Maths', physique: 'Physique', si: 'SI / Info', langues: 'Anglais', francais: 'Français' };
@@ -25,6 +27,7 @@ export function normalizeWeights(weights, keep) {
   return out;
 }
 
+const keyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const num = (v) => parseFloat(String(v).replace(',', '.'));
 
 function field(label, id, value, { min = 0, max = 100, step = 1, unit = '' } = {}) {
@@ -37,24 +40,34 @@ function field(label, id, value, { min = 0, max = 100, step = 1, unit = '' } = {
   ]);
 }
 
-export async function renderCaracsSettings(root, forceOpen = false) {
+export async function renderCaracsSettings(root, forceOpen = false, { embedded = false } = {}) {
   const cfg = await getCaracSettings();
+  // E6.7 (D139) : une formation CHOISIE ne lit jamais les poids de matières MP* (seul le % de travail la concerne) : on ne les affiche pas pour elle.
+  const chosen = await getModel().then(m => epochAt(m, keyOf(new Date()))?.source === 'formation').catch(() => false);
   const wasOpen = forceOpen || root.querySelector('.cs-fold')?.hasAttribute('open');
-  const fold = el('details', { class: 'card mb-3 cs-fold opt-fold' }, [el('summary', { class: 'cs-fold-head', html: iconHtml('target') + '<span>Objectifs</span>' })]);
-  if (wasOpen) fold.setAttribute('open', '');
-  const card = el('div', { class: 'cs-card' });
+  // D190 : `embedded` = section sans dépliant (dans « Ma formation » des Options).
+  const fold = embedded ? el('div', { class: 'opt-sec', 'data-cs-section': '1' }) : el('details', { class: 'card mb-3 cs-fold opt-fold' }, [el('summary', { class: 'cs-fold-head', html: iconHtml('target') + '<span>Objectifs</span>' })]);
+  if (wasOpen && !embedded) fold.setAttribute('open', '');
+  const card = el('div', { class: embedded ? 'opt-sec-body' : 'cs-card' });
   fold.appendChild(card);
 
+  // E6.6 : réglage courant visible (part du temps libre) ; réglage fin (répartition par matière, poids en %) rangé sous « Réglages avancés » : mêmes champs, mêmes identifiants, rien n'est supprimé.
+  const advanced = chosen ? el('div', { class: 'cs-hint', 'data-cs-by-formation': '1' }, 'La répartition par matière vient de ta formation.') : el('details', { class: 'cs-group', 'data-cs-advanced': '1' }, [
+    el('summary', { class: 'cs-group-head' }, 'Réglages avancés'),
+    el('div', { class: 'cs-group-body' }, [
+      el('div', { class: 'cs-hint' }, 'Répartition par matière (en %) :'),
+      ...Object.keys(SUBJECT_LABELS).map(k => field(SUBJECT_LABELS[k], `cs-sw-${k}`, cfg.subjectWeights[k], { max: 100, unit: '%' }))
+    ])
+  ]);
   card.append(
     field('Part du temps libre travaillée', 'cs-pct', cfg.workPct, { min: 10, max: 100, step: 5, unit: '%' }),
-    el('div', { class: 'cs-hint' }, 'Répartition par matière (en %) :'),
-    ...Object.keys(SUBJECT_LABELS).map(k => field(SUBJECT_LABELS[k], `cs-sw-${k}`, cfg.subjectWeights[k], { max: 100, unit: '%' }))
+    advanced
   );
 
   // Renormalisation automatique : dès qu'une part change, les autres s'ajustent pour totaliser 100 %.
   const subjKeys = Object.keys(SUBJECT_LABELS);
   const inp = (k) => card.querySelector(`#cs-sw-${k}`);
-  for (const k of subjKeys) {
+  if (!chosen) for (const k of subjKeys) {
     inp(k).addEventListener('change', () => {
       const cur = Object.fromEntries(subjKeys.map(x => [x, Math.max(0, num(inp(x).value) || 0)]));
       const norm = normalizeWeights(cur, k);
@@ -62,7 +75,7 @@ export async function renderCaracsSettings(root, forceOpen = false) {
     });
   }
   const total = subjKeys.reduce((t, k) => t + (Number(cfg.subjectWeights[k]) || 0), 0);
-  if (total !== 100 && total > 0) {   // réglage ancien non normalisé : on l'affiche à 100 %
+  if (!chosen && total !== 100 && total > 0) {   // réglage ancien non normalisé : on l'affiche à 100 %
     const n2 = normalizeWeights(Object.fromEntries(subjKeys.map(x => [x, cfg.subjectWeights[x] * 100 / total])), subjKeys[0]);
     subjKeys.forEach(x => { inp(x).value = n2[x]; });
   }
@@ -74,6 +87,7 @@ export async function renderCaracsSettings(root, forceOpen = false) {
     if (isNaN(pct) || pct < 10 || pct > 100) return bad('Part du temps libre entre 10 et 100 %.');
     patch.workPct = pct;
     let swTotal = 0;
+    if (chosen) { await saveCaracSettings({ workPct: pct }); await (await import('../features/seed.js')).loadAll(); showToast({ type: 'xp', icon: 'check', title: 'Caractéristiques recalculées', text: 'Réglages enregistrés.' }, 3000); return; }
     for (const k of Object.keys(SUBJECT_LABELS)) {
       const v = q(`cs-sw-${k}`);
       if (isNaN(v) || v < 0) return bad(`Poids invalide : ${SUBJECT_LABELS[k]}.`);
@@ -89,10 +103,10 @@ export async function renderCaracsSettings(root, forceOpen = false) {
     showToast({ type: 'xp', icon: 'check', title: 'Caractéristiques recalculées', text: 'Réglages enregistrés.' }, 3000);
   };
   const reset = async () => {
-    if (!confirm('Rétablir tous les réglages par défaut et recalculer les caractéristiques ?')) return false;
+    if (!(await askConfirm({ title: 'Rétablir les réglages par défaut ?', text: 'Les caractéristiques seront recalculées.', confirmLabel: 'Rétablir', danger: true }))) return false;
     await saveCaracSettings({ workPct: DEFAULT_SETTINGS.workPct, subjectWeights: { ...DEFAULT_SETTINGS.subjectWeights } });
     const nx = fold.nextSibling; fold.remove();
-    await renderCaracsSettings(root, true);
+    await renderCaracsSettings(root, true, { embedded });
     if (nx) root.insertBefore(root.lastChild, nx);
     showToast({ type: 'xp', icon: 'check', title: 'Réglages par défaut', text: 'Caractéristiques recalculées.' }, 3000);
   };

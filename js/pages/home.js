@@ -6,7 +6,6 @@ import { formatDuration } from '../features/planning.js';
 import { weekGoalsFor } from '../features/work-goals.js';
 import { State } from '../core/state.js';
 import { dbPut } from '../core/db.js';
-import { MAX_LEVEL, deriveLevel } from '../core/xp.js';
 import { computeYearProgress } from '../features/exams.js';
 import { loadAll } from '../features/seed.js';
 import { el, escapeHtml, progressBar } from '../ui/helpers.js';
@@ -16,6 +15,7 @@ import { renderCaracsCard } from './caracs-card.js';
 import { renderCaracPanels } from './skills-panels.js';
 import { openEcheances } from './echeances.js';
 import { deadlineOn, gamifyOn } from '../features/prefs.js';
+import { askText } from '../ui/sheet.js';
 
 export function greeting() {
   const h = new Date().getHours();
@@ -26,10 +26,10 @@ export function greeting() {
   return 'Bonne nuit';
 }
 
-export function renderHome(root) {
+export async function renderHome(root) {
+  const pending = [];   // D194 : la page n'est posée qu'une fois tous ses blocs remplis
   const p = State.profile;
   if (!p) return;
-  const li = deriveLevel(p.totalXp);
 
   const futureExams = State.exams
     .filter(e => e.enabled !== false)
@@ -44,7 +44,7 @@ export function renderHome(root) {
 
   // Header compact (nom modifiable, ancienneté, rouage Options)
   const editBtn = el('button', { class: 'btn ghost sm', 'aria-label': 'Modifier le nom', onclick: async () => {
-    const name = prompt('Ton nom :', p.name);
+    const name = await askText({ title: 'Ton nom', value: p.name, placeholder: 'Ton nom', maxLength: 30 });
     if (name && name.trim()) { p.name = name.trim(); await dbPut('profile', p); await loadAll(); render(); }
   }, html: iconHtml('pencil') });
   fit.appendChild(el('div', { class: 'header home-head flex between' }, [
@@ -55,7 +55,7 @@ export function renderHome(root) {
     el('div', { class: 'flex gap-2' }, [editBtn, el('button', { class: 'btn ghost sm', 'aria-label': 'Options', onclick: () => navigate('options'), html: iconHtml('gear') })])
   ]));
 
-  // Blocs du haut : niveau (gamification) et prochaine échéance, chacun désactivable dans les Options.
+  // Bloc du haut : prochaine échéance (désactivable dans les Options). v4 : plus de niveau ni d'XP.
   // Un seul bloc = pleine largeur ; aucun = rien (pas de trou). La toile (caractéristiques) suit la gamification.
   const gam = gamifyOn();
   const card = (cls, label, right, big, pct, sub1, sub2) => el('div', { class: `card hm-card ${cls}`, html: `
@@ -64,18 +64,14 @@ export function renderHome(root) {
     <div class="hm-meter">${progressBar(pct, 8)}</div>
     <div class="hm-subs"><div class="hm-sub">${sub1}</div><div class="hm-sub mute">${sub2}</div></div>` });
   const blocks = [];
-  if (gam) blocks.push(card('hm-level', 'Niveau', `${p.totalXp} XP`,
-    `<span style="color:var(--accent)">${li.level}</span><span class="hm-of"> / ${MAX_LEVEL}</span>`, li.progress,
-    li.max ? 'Niveau maximum atteint' : `${li.xpInLevel} / ${li.xpToNext} XP`,
-    li.max ? '&nbsp;' : `Niv. ${li.level + 1} dans ${li.xpToNext - li.xpInLevel} XP`));
   if (nextExam && deadlineOn()) {
     const yearPct = Math.round(computeYearProgress(nextExam.date) * 100);
     const urg = nextExam.days < 30 ? 'var(--danger)' : nextExam.days < 90 ? 'var(--accent-warm)' : nextExam.days < 180 ? 'var(--amber)' : 'var(--gold)';
-    const exCard = card('hm-exam hm-tap', 'Échéance', `${iconHtml(nextExam.icon || 'calendar')} ${escapeHtml(nextExam.short || nextExam.name)}`,
+    const exCard = card('hm-exam hm-tap', 'Échéance', `<span class="hm-chip">${iconHtml(nextExam.icon || 'calendar')} ${escapeHtml(nextExam.short || nextExam.name)}</span>`,
       `<span style="color:var(--accent)">${yearPct}</span><span class="hm-of"> %</span>`, yearPct / 100,
-      `<span style="color:${urg};font-weight:700">J-${nextExam.days}</span> avant échéance`,
+      `<span class="hm-jx">J-${nextExam.days}</span> avant échéance`,
       nextExam.endDate ? new Date(nextExam.date + 'T00:00:00').getDate() + ' – ' + formatDate(nextExam.endDate) : formatDate(nextExam.date));
-    exCard.setAttribute('role', 'button'); exCard.tabIndex = 0;
+    exCard.style.setProperty('--u', urg); exCard.setAttribute('role', 'button'); exCard.tabIndex = 0;
     exCard.addEventListener('click', () => openEcheances(() => render()));
     blocks.push(exCard);
   } else if (deadlineOn()) {   // aucune échéance à venir : carte d'ajout, pour en créer une
@@ -87,20 +83,21 @@ export function renderHome(root) {
 
   // Caractéristiques hebdomadaires (recalculées à la clôture de chaque semaine)
   const caracsBox = el('div', { class: 'home-radar' });
-  if (gam) { fit.appendChild(caracsBox); renderCaracsCard(caracsBox).catch(err => console.error('Caracs card failed', err)); }
+  if (gam) { fit.appendChild(caracsBox); pending.push(renderCaracsCard(caracsBox).catch(err => console.error('Caracs card failed', err))); }
   else fit.classList.add('no-gam');
 
   // Travail de la semaine : heures saisies / objectif de la semaine (au-dessus des compétences)
   const weekCard = el('div', { class: 'hn-card hm-week' });
   page.appendChild(weekCard);
   if (State._weekWork) { paintWeekWork(weekCard, State._weekWork); State._weekWork = null; }   // données préchargées : posé sans délai
-  else loadWeekWork().then(d => paintWeekWork(weekCard, d)).catch(err => console.error('Week bar failed', err));
+  else pending.push(loadWeekWork().then(d => paintWeekWork(weekCard, d)).catch(err => console.error('Week bar failed', err)));
 
   // Compétences : une carte par caractéristique, sous la toile
   const skills = el('div', { class: 'hebdo-notes home-skills' });
   page.appendChild(el('h3', { class: 'mb-3 mt-4' }, 'Compétences'));
   page.appendChild(skills);
-  renderCaracPanels(skills).catch(err => console.error('Skills failed', err));
+  pending.push(renderCaracPanels(skills).catch(err => console.error('Skills failed', err)));
+  await Promise.all(pending);
 
   root.appendChild(page);
 }
@@ -134,7 +131,7 @@ function paintWeekWork(card, { worked, goal, rest }) {
       <div class="hn-info"><span class="hn-val">${val}</span><span class="hn-sub">${side}</span></div>
     </div></div>`;
   if (rest || goal <= 0) {
-    card.innerHTML = head('Repos') + part(0, worked ? formatDuration(worked) : '', worked ? 'en bonus' : '', true);
+    card.innerHTML = head('Repos') + part(0, worked ? formatDuration(worked) : '', worked ? 'en plus' : '', true);
     return;
   }
   const pct = Math.round(worked / goal * 100);

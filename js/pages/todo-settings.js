@@ -1,15 +1,17 @@
 // Onglet « To-do » : cycles (matières à éléments pondérés) et éléments récurrents (jours + fréquence).
 // Tout s'enregistre à chaque modification ; les changements comptent à partir de la semaine suivante.
 import { DAY_LABELS } from '../features/planning.js';
-import { loadCycle, purgeDisabledTodo, saveCycle, TODO_SUBJECTS } from '../features/todo.js';
+import { loadCycle, purgeDisabledTodo, saveCycle } from '../features/todo.js';
+import { todoWorkSubjects } from '../features/todo-subjects.js';
 import { resetCycle } from '../features/todo-cycle.js';
 import { loadRecur, newRecurId, saveRecur, weekParity } from '../features/todo-recur.js';
 import { todayKey } from '../core/dates.js';
 import { mondayOf, parseKey } from '../core/calendar.js';
 import { addBtn, el } from '../ui/helpers.js';
-import { SUBJ_ICON, iconHtml, subjClass } from '../ui/icons.js';
+import { iconHtml, subjClass, subjectIconName } from '../ui/icons.js';
+import { askConfirm } from '../ui/sheet.js';
 
-const subjIcon = (id) => `<span class="${subjClass(id)}">${iconHtml(SUBJ_ICON[id] || 'book')}</span>`;
+const subjIcon = (id) => `<span class="${subjClass(id)}">${iconHtml(subjectIconName(id))}</span>`;
 const DAY_SHORT = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
 const stepper = (value, onChange, { min = 1, max = 99, fmt = String } = {}) => el('div', { class: 'cy-step' }, [
@@ -83,7 +85,7 @@ export async function renderTodoSettings(root) {
   function drawCycles() {
     cycle.subjects.forEach((sub, i) => body.appendChild(cycleCard(sub, i)));
     body.appendChild(el('button', { class: 'ts-danger', onclick: async () => {
-      if (!confirm('Remplacer tous les cycles par les valeurs par défaut ?')) return;
+      if (!(await askConfirm({ title: 'Remplacer tous les cycles ?', text: 'Les cycles reprendront leurs valeurs par défaut.', confirmLabel: 'Remplacer', danger: true }))) return;
       Object.assign(cycle, JSON.parse(JSON.stringify(await resetCycle()))); await purgeDisabledTodo(); keepScroll(draw);
     } }, 'Valeurs par défaut'));
   }
@@ -119,18 +121,18 @@ export async function renderTodoSettings(root) {
       b.appendChild(el('div', { class: 'td-pick' }, ['A', 'B'].map(ph => el('button', { type: 'button', class: 'pl-seg' + (r.phase === ph ? ' active' : ''), onclick: async () => { r.phase = ph; await saveR(); keepScroll(draw); } }, `Semaine ${ph}`))));
     }
     b.appendChild(el('div', { class: 'ts-sub' }, 'Matière'));
-    b.appendChild(el('div', { class: 'td-pick' }, TODO_SUBJECTS.map(s => el('button', { type: 'button', class: 'pl-seg' + (r.subj === s.id ? ' active' : ''), onclick: async () => { r.subj = s.id; await saveR(); keepScroll(draw); } }, s.label))));
+    b.appendChild(el('div', { class: 'td-pick' }, todoWorkSubjects().map(s => el('button', { type: 'button', class: 'pl-seg' + (r.subj === s.id ? ' active' : ''), onclick: async () => { r.subj = s.id; await saveR(); keepScroll(draw); } }, s.label))));
     b.appendChild(el('div', { class: 'cy-line' }, [
       el('span', { class: 'cy-lab' }, 'Reporter si non fait'),
       toggle(!r.noCarry, async (v) => { r.noCarry = !v; await saveR(); keepScroll(draw); }, 'Reporter')
     ]));
-    b.appendChild(el('button', { class: 'ts-danger', onclick: async () => { if (!confirm(`Supprimer « ${r.label} » ?`)) return; recur.items.splice(ri, 1); await saveR(); keepScroll(draw); } }, 'Supprimer cet élément'));
+    b.appendChild(el('button', { class: 'ts-danger', onclick: async () => { if (!(await askConfirm({ title: `Supprimer « ${r.label} » ?`, confirmLabel: 'Supprimer', danger: true }))) return; recur.items.splice(ri, 1); await saveR(); keepScroll(draw); } }, 'Supprimer cet élément'));
     card.appendChild(b);
     return card;
   }
 
   function drawRecur() {   // même boîte que les cycles : en-tête de matière (icône, titre, nombre d'éléments) puis contenu
-    for (const sj of TODO_SUBJECTS) {
+    for (const sj of todoWorkSubjects()) {
       const mine = recur.items.map((r, i) => [r, i]).filter(([r]) => r.subj === sj.id);
       const key = 'rs:' + sj.id, isOpen = open.has(key);
       const card = el('div', { class: 'ts-card' + (mine.length && mine.every(([r]) => !r.enabled) ? ' off' : '') });

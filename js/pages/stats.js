@@ -1,30 +1,35 @@
 // Page Statistiques
 import { todayKey, weekKey, weekDateKeys } from '../core/dates.js';
 import { JOIN_DATE } from '../core/join.js';
+import { statsFloor } from '../core/thresholds.js';
 import { dayInfo, weekMode } from '../core/calendar.js';
 
 import { State } from '../core/state.js';
 import { sportOn } from '../features/prefs.js';
+import { isSeanceActivity } from '../features/schedule.js';
 
 import { formatDuration } from '../features/gpx.js';
 
-import { RECORD_TYPES, activityVO2maxPoints, formatRecordValue, getRollingRecords } from '../features/records.js';
+import { RECORD_TYPES, activityVO2maxPoints, formatRecordValue, getRollingRecords, seanceRecordRows } from '../features/records.js';
+import { getSportCatalog } from '../features/sports.js';
 
 import { SUBJECTS, formatMinutes } from '../features/work.js';
 
-import { el } from '../ui/helpers.js';
+import { el, escapeHtml } from '../ui/helpers.js';
 
-import { iconHtml, subjColor } from '../ui/icons.js';
+import { COLORS, iconHtml, subjColor } from '../ui/icons.js';
+import { subjectChartRows, workEntryMeta } from '../features/todo-subjects.js';
 import { render } from '../ui/router.js';
 
 
-// Début de la période affichée dans les stats : arrivée dans l'app (ou première saisie si plus ancienne), jamais avant le 15 août.
-export const STATS_FLOOR = '2026-08-15';
+// Début de la période affichée dans les stats : arrivée dans l'app (ou première saisie si plus ancienne), jamais avant le plancher des seuils (meta.thresholds).
+// E5.2 : le plancher vient des données (core/thresholds.js › statsFloor, meta.thresholds ; défaut = 15 août 2026).
 export function statsStartKey(logs) {
   const first = logs.filter(l => (l.totalMinutes || 0) > 0).map(l => l.date).sort()[0];
-  let start = JOIN_DATE || STATS_FLOOR;
+  const floor = statsFloor();
+  let start = JOIN_DATE || floor;
   if (first && first < start) start = first;
-  return start < STATS_FLOOR ? STATS_FLOOR : start;
+  return start < floor ? floor : start;
 }
 const tn = (c) => window.DUPalette ? window.DUPalette.tint(c) : c;
 const longDate = (k) => new Date(k + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
@@ -39,7 +44,20 @@ export function renderStats(root) {
   const page = el('div', { class: 'page' });
   page.appendChild(el('div', { class: 'page-title' }, [el('h1', {}, 'Stats')]));
 
-  const acts = State.activities;
+  // E7 L6 (R22) : deux onglets « Travail » et « Sport » (Sport seulement si le sport est activé) ; seul l'onglet choisi est construit.
+  const tabOn = sportOn();
+  const tab = tabOn && State._statsTab === 'sport' ? 'sport' : 'work';
+  if (tabOn) {
+    const bar = el('div', { class: 'flex gap-2 mb-3', role: 'tablist' });
+    for (const [id, label] of [['work', 'Travail'], ['sport', 'Sport']]) {
+      bar.appendChild(el('button', { type: 'button', role: 'tab', class: 'btn sp-tab', 'aria-selected': String(id === tab), onclick: () => { State._statsTab = id; render(); } }, label));
+    }
+    page.appendChild(bar);
+  }
+  const workPart = el('div'), sportPart = el('div');
+  const shown = State.activities.filter(a => !State._hiddenSports?.has(a.sport || 'course'));   // D194 : sports retirés masqués
+  const acts = shown.filter(a => !isSeanceActivity(a));   // E4.4 : « sorties », km, D+, durée et records = sorties (course, rando) ; les séances d'autres sports sont comptées à part
+  const seances = shown.filter(isSeanceActivity);
   const logs = State.workLogs;
 
   // Travail
@@ -65,8 +83,8 @@ export function renderStats(root) {
   const prev4Avg = prev4.length > 0 ? prev4.reduce((s, v) => s + v, 0) / prev4.length : 0;
   const trendPct = prev4Avg > 0 ? Math.round((recent4Avg - prev4Avg) / prev4Avg * 100) : 0;
 
-  page.appendChild(el('h3', { class: 'section-h work', html: iconHtml('books') + ' Travail' }));
-  page.appendChild(el('div', { class: 'card mb-3', html: `
+  workPart.appendChild(el('h3', { class: 'section-h work', html: iconHtml('books') + ' Travail' }));
+  workPart.appendChild(el('div', { class: 'card mb-3', html: `
     <div class="totals">
       <div><div class="t-val grad-text">${(totalWorkMin/60).toFixed(1)}</div><div class="t-lbl">heures cumulées</div></div>
       <div><div class="t-val grad-text">${(avgWeekMin/60).toFixed(1)}</div><div class="t-lbl">moy. / semaine (h)</div></div>
@@ -76,19 +94,19 @@ export function renderStats(root) {
   `}));
 
   // Heatmap calendaire — régularité par mois, historique complet (glissable)
-  page.appendChild(el('div', { class: 'chart-card mb-3' }, [
+  workPart.appendChild(el('div', { class: 'chart-card mb-3' }, [
     el('div', { class: 'chart-title', html: iconHtml('calendar') + ' Régularité · par mois' }),
     el('div', { class: 'work-heatmap', id: 'work-heatmap' })
   ]));
 
   // Graph: répartition matières (30 derniers jours)
-  page.appendChild(el('div', { class: 'chart-card mb-3' }, [
+  workPart.appendChild(el('div', { class: 'chart-card mb-3' }, [
     el('div', { class: 'chart-title', html: iconHtml('target') + ' Répartition des matières · depuis le ' + longDate(statsStartKey(logs)) }),
     el('div', { class: 'chart-wrap chart-wrap-donut' }, [el('canvas', { id: 'chart-work-subjects' })])
   ]));
 
-  page.appendChild(el('h3', { class: 'sub-h mb-2', html: iconHtml('trophy') + ' Records de travail' }));
-  page.appendChild(el('div', { class: 'card mb-5', html: `
+  workPart.appendChild(el('h3', { class: 'sub-h mb-2', html: iconHtml('trophy') + ' Records de travail' }));
+  workPart.appendChild(el('div', { class: 'card mb-5', html: `
     <div class="rec-row"><div class="rec-left"><span class="rec-icon">${iconHtml('calendar')}</span><span class="rec-label">Plus grosse journée</span></div><div class="rec-value">${bestDayMin > 0 ? formatMinutes(bestDayMin) : '—'}</div></div>
     <div class="rec-row"><div class="rec-left"><span class="rec-icon">${iconHtml('calendar')}</span><span class="rec-label">Plus grosse semaine (toutes)</span></div><div class="rec-value">${bestWeekMin > 0 ? (bestWeekMin/60).toFixed(1) + 'h' : '—'}</div></div>
     <div class="rec-row"><div class="rec-left"><span class="rec-icon">${iconHtml('books')}</span><span class="rec-label">Plus grosse semaine de cours</span></div><div class="rec-value">${bestCourseWeekMin > 0 ? (bestCourseWeekMin/60).toFixed(1) + 'h' : '—'}</div></div>
@@ -98,18 +116,21 @@ export function renderStats(root) {
   // Sport — refonte complète : focus sur les métriques runner
   const totalKm = acts.reduce((s, a) => s + (a.distanceKm || 0), 0);
   const totalDplus = acts.reduce((s, a) => s + (a.elevGain || 0), 0);
-  const totalDur = acts.reduce((s, a) => s + (a.duration || 0), 0);
+  const totalDur = shown.reduce((s, a) => s + (a.duration || 0), 0);   // E7 L6 : temps de TOUTES les séances (course ou autre sport)
+  const runs = acts.length > 0;   // E7 L6 (R21) : km, D+, sorties et records de course seulement pour qui a couru / marché
 
-  page.appendChild(el('h3', { class: 'section-h sport', html: iconHtml('run') + ' Sport' }));
-  page.appendChild(el('div', { class: 'card mb-3', html: `
+  sportPart.appendChild(el('h3', { class: 'section-h sport', html: iconHtml('run') + ' Sport' }));
+  sportPart.appendChild(el('div', { class: 'card mb-3', html: `
     <div class="totals">
-      <div><div class="t-val grad-text">${totalKm.toFixed(1)}</div><div class="t-lbl">km cumulés</div></div>
-      <div><div class="t-val grad-text">${Math.round(totalDplus)}</div><div class="t-lbl">m de D+</div></div>
+      ${runs ? `<div><div class="t-val grad-text">${totalKm.toFixed(1)}</div><div class="t-lbl">km cumulés</div></div>
+      <div><div class="t-val grad-text">${Math.round(totalDplus)}</div><div class="t-lbl">m de D+</div></div>` : ''}
       <div><div class="t-val grad-text">${totalDur > 0 ? formatDuration(totalDur) : '0 h'}</div><div class="t-lbl">temps en sport</div></div>
-      <div><div class="t-val grad-text">${acts.length}</div><div class="t-lbl">sorties</div></div>
+      ${runs ? `<div><div class="t-val grad-text">${acts.length}</div><div class="t-lbl">sorties</div></div>` : ''}
+      ${seances.length ? `<div><div class="t-val grad-text">${seances.length}</div><div class="t-lbl">séances</div></div>` : ''}
     </div>
   `}));
 
+  if (runs) {   // E7 L6 (R21) : records de course seulement pour qui court
   // ── Records absolus / 30j / 90j ────────────────────────────────────────
   const r30 = getRollingRecords(acts, 30);
   const r90 = getRollingRecords(acts, 90);
@@ -119,8 +140,8 @@ export function renderStats(root) {
     const m = Math.floor(s / 60), sec = Math.round(s % 60);
     return `${m}:${String(sec).padStart(2, '0')}`;
   };
-  page.appendChild(el('h3', { class: 'sub-h mt-4 mb-2', html: iconHtml('trophy') + ' Records glissants' }));
-  page.appendChild(el('div', { class: 'card mb-3', html: `
+  sportPart.appendChild(el('h3', { class: 'sub-h mt-4 mb-2', html: iconHtml('trophy') + ' Records glissants' }));
+  sportPart.appendChild(el('div', { class: 'card mb-3', html: `
     <div class="rolling-table">
       <div class="rolling-header"><div></div><div>Absolu</div><div>90 j</div><div>30 j</div></div>
       <div class="rolling-row"><div class="rolling-dist">1 km</div><div class="mono">${fmtT(rAll.best1k)}</div><div class="mono">${fmtT(r90.best1k)}</div><div class="mono">${fmtT(r30.best1k)}</div></div>
@@ -131,7 +152,7 @@ export function renderStats(root) {
   `}));
 
   // ── Records personnels (existant, fin de page) ─────────────────────────
-  page.appendChild(el('h3', { class: 'sub-h mt-4 mb-2', html: iconHtml('trophy') + ' Records sportifs' }));
+  sportPart.appendChild(el('h3', { class: 'sub-h mt-4 mb-2', html: iconHtml('trophy') + ' Records sportifs' }));
   let recsHtml = '';
   for (const t of RECORD_TYPES) {
     const r = State.records[t.id];
@@ -142,9 +163,35 @@ export function renderStats(root) {
       </div>
     `;
   }
-  page.appendChild(el('div', { class: 'card mb-3', html: recsHtml }));
+  sportPart.appendChild(el('div', { class: 'card mb-3', html: recsHtml }));
+
+  }
+  // E4.5 / D50 : records par sport (séances d'un autre sport), mêmes lignes et mêmes classes que « Records sportifs » ; absent tant qu'aucune séance n'a de record.
+  const sportRecs = el('div', { class: 'sport-recs' });
+  sportPart.appendChild(sportRecs);
+  const sportStats = el('div', { class: 'sport-stats' });
+  sportPart.appendChild(sportStats);
+  getSportCatalog().then(cat => {   // E7 L6 (R22) : récapitulatif par sport (séances d'un autre sport : nombre et temps)
+    const by = {};
+    for (const a of seances) { const k = a.sport || 'course'; (by[k] = by[k] || { n: 0, d: 0 }).n++; by[k].d += a.duration || 0; }
+    const rows = Object.entries(by).sort((x, y) => y[1].n - x[1].n);
+    if (rows.length) sportStats.innerHTML = `<h3 class="sub-h mt-4 mb-2">${iconHtml('run')} Par sport</h3><div class="card mb-3">${rows.map(([id, v]) => `<div class="rec-row"><div class="rec-left"><span class="rec-label">${escapeHtml(cat.get(id)?.label?.fr || id)}</span></div><div class="rec-value">${v.n} séance${v.n > 1 ? 's' : ''}${v.d > 0 ? ' · ' + formatDuration(v.d) : ''}</div></div>`).join('')}</div>`;
+  }).catch(err => console.error('Stats par sport', err));
+  getSportCatalog().then(cat => {
+    const groups = seanceRecordRows(State.records, cat).filter(g => !State._hiddenSports?.has(g.sport));
+    if (!groups.length) return;
+    sportRecs.innerHTML = `<h3 class="sub-h mt-4 mb-2">${iconHtml('trophy')} Records par sport</h3>` + groups.map(g => `
+      <div class="card mb-3">
+        <div class="dim text-xs mb-1" style="font-weight:600; text-transform:uppercase; letter-spacing:.04em;">${escapeHtml(g.label)}</div>
+        ${g.rows.map(r => `<div class="rec-row">
+          <div class="rec-left"><span class="rec-icon">${iconHtml(r.metric === 'duree' ? 'stopwatch' : r.metric === 'denivele' ? 'mountain' : r.metric === 'distance' ? 'sunrise' : 'trophy')}</span><span class="rec-label">${escapeHtml(r.label)}</span></div>
+          <div class="rec-value">${escapeHtml(r.text)}</div>
+        </div>`).join('')}
+      </div>`).join('');
+  }).catch(err => console.error('Records par sport', err));
   }
 
+  page.appendChild(tab === 'sport' ? sportPart : workPart);
   root.appendChild(page);
 
   // Graphes tracés tout de suite (le contenu est déjà dans la page) : rien ne saute après l'affichage.
@@ -269,7 +316,7 @@ export function renderVO2maxChart(acts) {
   });
 }
 
-// Heatmap en blocs par mois, glissable, depuis l'arrivée dans l'app (au plus tôt le 15 août) : rien avant cette date.
+// Heatmap en blocs par mois, glissable, depuis l'arrivée dans l'app (jamais avant le plancher des seuils) : rien avant cette date.
 // Grosses cases pour le doigt ; une ligne « total » par semaine ; le détail (jour / semaine / mois, avec les matières)
 // s'affiche dans un panneau fixe SOUS la grille, qui ne cache jamais les cases.
 export function renderWorkHeatmap(logs) {
@@ -364,7 +411,7 @@ export function renderWorkHeatmap(logs) {
   const show = (id) => {
     const d = detailOf[id]; if (!d) return;
     const rows = Object.entries(d.sum.by).filter(([, m]) => m > 0).sort((a, b) => b[1] - a[1]).map(([k, m]) => {
-      const meta = SUBJECTS[k];
+      const meta = workEntryMeta(k, SUBJECTS);   // E6.4b-3c : libellé de l'époque pour une formation choisie ; MP* : SUBJECTS[k] ou la clé
       return `<div class="popover-subject"><span>${iconHtml(meta?.icon || 'book')} ${meta?.label || k}</span><span class="mono">${formatMinutes(m)}</span></div>`;
     }).join('');
     panel.innerHTML = `<div class="hm2-d-head"><div><div class="popover-head">${d.title}</div>${d.sub ? `<div class="hm2-d-sub">${d.sub}</div>` : ''}</div>
@@ -382,7 +429,7 @@ export function renderSubjectsDonut(logs) {
   const ctx = document.getElementById('chart-work-subjects');
   if (!ctx) return;
   const today = new Date(); today.setHours(0,0,0,0);
-  const cutoffK = statsStartKey(logs);   // depuis l'arrivée dans l'app (au plus tôt le 15 août)
+  const cutoffK = statsStartKey(logs);   // depuis l'arrivée dans l'app (jamais avant le plancher des seuils)
   const totals = {};
   for (const l of logs) {
     if (l.date < cutoffK) continue;
@@ -403,15 +450,16 @@ export function renderSubjectsDonut(logs) {
     francais: subjColor('francais'),
     autre: '#7d7664'
   };
+  const rows = subjectChartRows(totals, SUBJECTS, palette, [COLORS.target, COLORS.lotus, COLORS.pickaxe, COLORS.building]);   // E6.4b-3c
   const totalH = entries.reduce((s, [_, m]) => s + m, 0) / 60;
   State.charts.subjects = new Chart(ctx, {
     type: 'doughnut',
     data: {
-      labels: entries.map(([s]) => SUBJECTS[s]?.label || s),
+      labels: rows.map(r => r.label),
       datasets: [{
         data: entries.map(([_, m]) => Math.round(m / 60 * 10) / 10),
-        backgroundColor: entries.map(([s]) => palette[s] || '#999'),
-        hoverBackgroundColor: entries.map(([s]) => palette[s] || '#999'),   // la couleur ne s'éclaircit plus au toucher
+        backgroundColor: rows.map(r => r.color),
+        hoverBackgroundColor: rows.map(r => r.color),   // la couleur ne s'éclaircit plus au toucher
         borderColor: CHART_COLORS.bg,
         borderWidth: 3,
         hoverOffset: 10,
