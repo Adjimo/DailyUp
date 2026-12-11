@@ -36,6 +36,7 @@ export function renderOptions(root) {
   const sportsSec = el('div', {});
   formationFold.appendChild(el('div', { class: 'cs-card' }, [formationHolder, sub('Objectifs'), goalsHolder]));
   formationFold.lastChild.appendChild(sportsSec);
+  formationFold.lastChild.prepend(sub('Formation'));   // D196 : chaque catégorie a son intitulé
   loadPrefs().then(() => {   // D194 : « Mes sports », seulement si le sport est activé
     if (!prefsNow().sport) return;
     sportsSec.append(sub('Mes sports'), sportsHolder);
@@ -53,6 +54,7 @@ export function renderOptions(root) {
   ]);
   const rhythmFold = fold('calendar', 'Mon rythme', null, { 'data-opt-rhythm': '1' });
   rhythmFold.appendChild(el('div', { class: 'cs-card' }, [scheduleHolder, sub('Horaires'), hoursHolder]));
+  rhythmFold.lastChild.prepend(sub('Organisation'));
   page.appendChild(rhythmFold);
   // Apparence : mode sombre (par défaut) ou clair, puis palette d'accent (E7 L3b, R11 : « Couleurs » n'est plus un dépliant à part). Rechargement pour tout recolorer d'un coup.
   page.appendChild(fold('sunrise', 'Apparence', () => {
@@ -82,6 +84,7 @@ export function renderOptions(root) {
     ]);
   };
   page.appendChild(fold('sparkles', 'Fonctionnalités', () => [
+    sub('Affichage'),
     swLine('gamify', 'sparkles', 'Gamification'),
     swLine('deadline', 'calendar', 'Prochaine échéance'),
     swLine('sport', 'run', 'Sport', () => recomputeCaracs().catch(() => {})),
