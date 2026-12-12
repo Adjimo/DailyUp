@@ -8,7 +8,7 @@ import { dbAll, dbGet } from '../core/db.js';
 import { ghostBefore } from '../core/thresholds.js';
 
 import { State } from '../core/state.js';
-import { bedLabelFor, sportOn, gamifyOn } from '../features/prefs.js';
+import { bedLabelFor, sportOn, gamifyOn, timerOn } from '../features/prefs.js';
 
 import { PENALTIES_START, arePenaltiesActive, cancelExcuse, excuseQuestWeek, getMalusExcuses, saveMalusExcuses, setSubjectMinutesSmart } from '../features/penalties.js';
 import { recomputeAutoQuests } from '../features/quests.js';
@@ -29,6 +29,7 @@ import { render } from '../ui/router.js';
 import { renderDayTodo } from '../ui/todo-widgets.js';
 
 import { dailyGoalHours } from '../features/work-goals.js';
+import { clockText, getTimer, startTimer, stopTimer, timerSeconds } from '../features/timer.js';
 import { askConfirm, enhanceSelect, pickOption } from '../ui/sheet.js';
 
 
@@ -261,11 +262,29 @@ export async function renderDayDashboard(root, todo) {
     const grid = box.querySelector('#subjects-grid');
     // Matières = sous-compétences de catégorie travail (Maths, Physique, SI / Info, Anglais, Français) ; « Autre » seulement s'il a déjà du temps saisi.
     const keys = workEntryKeys(workLog?.bySubject);
+    const useTimer = timerOn() && dateKey === todayKey();   // D199 : chronomètre à la place de la saisie, pour aujourd'hui seulement
+    const running = useTimer ? await getTimer() : null;
     for (const key of keys) {
       const meta = workEntryMeta(key, SUBJECTS);
       const minutes = workLog?.bySubject?.[key] || 0;
       const sub = el('div', { class: 'sub' });
       sub.innerHTML = `<label class="sub-label">${iconHtml(meta.icon)} ${meta.label}</label>`;
+      if (useTimer) {
+        const on = running?.subject === key;
+        const btn = el('button', { type: 'button', class: 'sub-timer' + (on ? ' on' : ''), 'aria-label': `${on ? 'Arrêter' : 'Lancer'} le chronomètre ${meta.label}` });
+        const paint = () => { btn.textContent = on ? `■ ${clockText(timerSeconds(running))}` : `▶ ${minutes ? formatMinutes(minutes) : 'Lancer'}`; };
+        paint();
+        if (on) { const iv = setInterval(() => { if (!btn.isConnected) return clearInterval(iv); paint(); }, 1000); }
+        btn.addEventListener('click', async () => {
+          const was = await getTimer(), res = was ? await stopTimer() : null;
+          if (!was || was.subject !== key) await startTimer(key);
+          await loadAll();
+          render();
+          if (res) showToast({ type: 'xp', title: res.minutes ? 'Temps ajouté' : 'Trop court', text: res.minutes ? `${SUBJECTS[res.subject]?.label || workEntryMeta(res.subject, SUBJECTS).label} : +${formatMinutes(res.minutes)}` : 'Moins d’une minute, non compté.' });
+        });
+        sub.appendChild(btn); grid.appendChild(sub);
+        continue;
+      }
       const input = el('input', {
         class: 'sub-input',
         type: 'text',

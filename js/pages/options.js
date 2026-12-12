@@ -9,6 +9,7 @@ import { hoursEditor } from './hours-editor.js';
 import { loadAll } from '../features/seed.js';
 import { DEFAULT_HOURS, loadPrefs, prefsNow, savePrefs } from '../features/prefs.js';
 import { startOnboarding } from './onboarding.js';
+import { stopTimer } from '../features/timer.js';
 import { renderMySports } from './my-sports.js';
 import { renderMyFormation } from './my-formation.js';
 import { recomputeCaracs } from '../features/caracs.js';
@@ -88,6 +89,7 @@ export function renderOptions(root) {
     swLine('gamify', 'sparkles', 'Gamification'),
     swLine('deadline', 'calendar', 'Prochaine échéance'),
     swLine('sport', 'run', 'Sport', () => recomputeCaracs().catch(() => {})),
+    swLine('timer', 'stopwatch', 'Chronomètre de travail', async () => { if (!prefsNow().timer) { await stopTimer().catch(() => {}); await loadAll().catch(() => {}); } }),
     sub('Rappels'), remindersHolder
   ]));
   page.appendChild(profileHolder);   // 5. Sauvegarde (et message après migration)
