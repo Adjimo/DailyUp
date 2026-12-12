@@ -2464,3 +2464,7 @@ input[type=range] { pointer-events: none; }
 .pl-form .btn.pl-act { min-height: 56px; font-size: 1.05rem; margin-top: 8px; }
 .pl-form [hidden], .pl-form-in[hidden], .pl-field[hidden] { display: none !important; }   /* D197 : un bloc masqué le reste vraiment */
 .pl-row2 > *, .pl-row2 input { min-width: 0; }
+
+/* D199 : chronomètre de travail (Aujourd'hui). */
+.sub-timer { width: 100%; min-height: 48px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2, var(--surface)); color: var(--text); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sub-timer.on { background: var(--accent); border-color: var(--accent); color: #1a1a1a; }
