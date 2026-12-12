@@ -17,7 +17,7 @@ import { loadAll } from '../features/seed.js';
 import { getCaracSettings, recomputeCaracs, weekGoals } from '../features/caracs.js';
 import { weekGoalsFor } from '../features/work-goals.js';
 import { State } from '../core/state.js';
-import { echeanceForm, examMode, openEcheanceEditor, openEcheances } from './echeances.js';
+import { echeanceForm, timeInput, parseTime, examMode, openEcheanceEditor, openEcheances } from './echeances.js';
 import { loadAll as loadAllData } from '../features/seed.js';
 import { epochAt, getModel } from '../features/model.js';
 import { DEFAULT_PERIOD_BLOCKS, PLAN_CATS, PLAN_SWATCHES, applyPlanColors, periodBlocksFor, planColor, prefsNow, savePrefs } from '../features/prefs.js';
@@ -249,27 +249,31 @@ function openEditor(ev, week, rerender, opts = {}) {
   const close = () => overlay.remove();
   const inTitle = el('input', { type: 'text', value: cur.title || '', placeholder: 'Intitulé' });
   const inDay = el('select', {}, DAY_LABELS.map((l, i) => el('option', i === dayIdx ? { value: i + 1, selected: 'selected' } : { value: i + 1 }, l)));
-  const inStart = el('input', { type: 'time', value: cur.start || '' });
-  const inEnd = el('input', { type: 'time', value: cur.end || '' });
-  const ADD_CATS = PLAN_CATS.filter(c => c.key !== 'libre');   // le temps libre est calculé, on ne l'ajoute pas à la main
-  let curCat = ADD_CATS.some(c => c.key === (opts.cat || cur.type)) ? (opts.cat || cur.type) : 'autre';
-  const echForm = echeanceForm(null, { date: cur.date });
+  const inStart = timeInput(cur.start);
+  const inEnd = timeInput(cur.end);
+  // D197 : une seule liste. Examen (nouveau) et Concours créent une échéance ; sur un créneau existant, Examen reste un créneau.
+  const ADD_CATS = [['cours', 'Cours', 'cours'], ['colle', 'Oral', 'colle'], ['ds', 'Examen', 'ds'], ['concours', 'Concours', 'echeance'], ['pause', 'Pause repas', 'pause'], ['autre', 'Autre', 'autre']]
+    .map(([key, label, color]) => ({ key, label, color })).filter(c => isNew || c.key !== 'concours');
+  const wanted = opts.cat === 'echeance' ? 'ds' : (opts.cat || cur.type);
+  let curCat = ADD_CATS.some(c => c.key === wanted) ? wanted : 'autre';
+  const isEch = () => isNew && (curCat === 'ds' || curCat === 'concours');
+  const echForm = echeanceForm(null, { date: cur.date, noKind: true });
   const fTitle = field('Intitulé', inTitle), fDay = field('Jour', enhanceSelect(inDay, { title: 'Jour' }));
-  const syncEch = () => { const e = curCat === 'echeance'; fTitle.hidden = fDay.hidden = timeRow.hidden = e; echForm.node.hidden = !e; if (scopeBox) scopeBox.hidden = hintScope.hidden = e; };
+  const syncEch = () => { const e = isEch(); echForm.setKind(curCat === 'concours' ? 'concours' : 'examen'); fTitle.hidden = fDay.hidden = timeRow.hidden = e; echForm.node.hidden = !e; if (scopeBox) scopeBox.hidden = hintScope.hidden = e; };
   // Catégories : pastille de couleur à gauche du nom ; les champs proposés dépendent de la catégorie.
   const catBox = el('div', { class: 'pl-cats', role: 'radiogroup', 'aria-label': 'Catégorie' }, ADD_CATS.map(c => el('button', {
     type: 'button', role: 'radio', 'data-k': c.key, class: 'pl-cat' + (c.key === curCat ? ' on' : ''), 'aria-checked': String(c.key === curCat), onclick: () => setCat(c.key)
-  }, [el('span', { class: 'pl-cat-dot', style: `background:var(--ev-${c.key})` }), c.label])));
+  }, [el('span', { class: 'pl-cat-dot', style: `background:var(--ev-${c.color})` }), c.label])));
   const inTeacher = el('input', { type: 'text', value: cur.teacher || '', placeholder: 'Professeur' });
   const inRoom = el('input', { type: 'text', value: cur.room || '', placeholder: 'Salle' });
   const fTeacher = field('Professeur', inTeacher), fRoom = field('Salle', inRoom);
   const showsTeacher = () => curCat === 'cours' || curCat === 'colle';
-  const showsRoom = () => curCat === 'cours' || curCat === 'colle' || curCat === 'ds';
+  const showsRoom = () => curCat === 'cours' || curCat === 'colle' || (curCat === 'ds' && !isNew);
   const timeRow = el('div', { class: 'pl-row2' }, [field('Début', inStart), field('Fin', inEnd)]);
   function setCat(k) {
     const prev = curCat; curCat = k;
     catBox.querySelectorAll('.pl-cat').forEach(b => { const on = b.dataset.k === k; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
-    fTeacher.hidden = !showsTeacher(); fRoom.hidden = !showsRoom();
+    fTeacher.hidden = !showsTeacher(); fRoom.hidden = !showsRoom() || isEch();
     syncEch();
     const DEF = { pause: 'Pause repas' };   // intitulé proposé pour ces catégories
     if (DEF[k] && (!inTitle.value.trim() || inTitle.value.trim() === DEF[prev])) inTitle.value = DEF[k];
@@ -284,13 +288,13 @@ function openEditor(ev, week, rerender, opts = {}) {
   const hintScope = el('div', { class: 'pl-hint' }, 'S\u2019applique à :'); if (!scopeBox) hintScope.hidden = true;
   function setScope(v, e) { scope = v; scopeBox.querySelectorAll('.pl-seg').forEach(b => b.classList.toggle('active', b === e.currentTarget)); }
 
-  const fields = () => ({ type: curCat, day: Number(inDay.value), start: inStart.value, end: inEnd.value, title: inTitle.value.trim(), teacher: showsTeacher() ? (inTeacher.value.trim() || null) : null, room: showsRoom() ? (inRoom.value.trim() || null) : null });
+  const fields = () => ({ type: curCat, day: Number(inDay.value), start: parseTime(inStart.value), end: parseTime(inEnd.value), title: inTitle.value.trim(), teacher: showsTeacher() ? (inTeacher.value.trim() || null) : null, room: showsRoom() ? (inRoom.value.trim() || null) : null });
   const stamp = () => new Date().toISOString();
   const done = () => { close(); rerender(); };
 
   const save = async () => {
     const f = fields();
-    if (f.type === 'echeance') {   // l'échéance rejoint le store exams (liste de l'Accueil) avec ses propres champs
+    if (isEch()) {   // l'échéance rejoint le store exams (liste de l'Accueil) avec ses propres champs
       const rec = echForm.build(); if (!rec) return false;
       await dbPutExam({ ...rec, id: `ech-${Date.now()}`, enabled: true });
       await loadAllData(); done(); return true;
@@ -323,9 +327,9 @@ function openEditor(ev, week, rerender, opts = {}) {
       timeRow,
       fTeacher, fRoom,
       hintScope, scopeBox,
-      el('button', { class: 'btn full', onclick: save }, 'Enregistrer'),
-      !isNew ? el('button', { class: 'btn full danger', onclick: remove }, 'Supprimer') : null,
-      (!isNew && ev.modified) ? el('button', { class: 'btn full', onclick: revert }, 'Rétablir l\u2019original') : null
+      el('button', { class: 'btn primary full pl-act', onclick: save }, 'Enregistrer'),
+      !isNew ? el('button', { class: 'btn full danger pl-act', onclick: remove }, 'Supprimer') : null,
+      (!isNew && ev.modified) ? el('button', { class: 'btn full pl-act', onclick: revert }, 'Rétablir l\u2019original') : null
     ])
   ]);
   fTeacher.hidden = !showsTeacher(); fRoom.hidden = !showsRoom();

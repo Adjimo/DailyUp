@@ -12,6 +12,18 @@ import { fromMin, toMin } from '../features/planning.js';
 // [icône, libellé, clé] : le type d'une échéance fixe son icône.
 export const KINDS = [['building', 'Concours', 'concours'], ['pen', 'Examen', 'examen'], ['pencil', 'DS', 'ds'], ['book', 'Partiel', 'partiel'], ['target', 'Oral', 'oral'], ['disk', 'Rendu', 'rendu'], ['star', 'Autre', 'autre']];
 const MODES = [['time', 'Heure'], ['day', 'Journée'], ['period', 'Période']];
+// D197 : heure saisie au clavier (« 8 », « 830 », « 14h5 » → HH:MM) ; '' si illisible.
+export function parseTime(t) {
+  const m = String(t || '').trim().match(/^(\d{1,2})\s*[h:.]\s*(\d{0,2})$/i) || String(t || '').trim().match(/^(\d{1,2}?)(\d{2})?$/);
+  if (!m) return '';
+  const h = Number(m[1]), mn = Number(m[2] || 0);
+  return h < 24 && mn < 60 ? `${String(h).padStart(2, '0')}:${String(mn).padStart(2, '0')}` : '';
+}
+export function timeInput(value, label) {
+  const i = el('input', { type: 'text', inputmode: 'numeric', maxlength: '5', placeholder: 'ex. 830', autocomplete: 'off', value: value || '', ...(label ? { 'aria-label': label } : {}) });
+  i.addEventListener('change', () => { const v = parseTime(i.value); i.classList.toggle('pl-bad', !v && !!i.value); if (v) i.value = v; });
+  return i;
+}
 export const examMode = (e) => e.mode || (e.endDate ? 'period' : 'day');
 const isSeed = (e) => String(e.id).startsWith('exam-');
 const rangeLabel = (e) => e.endDate ? `${new Date(e.date + 'T00:00:00').getDate()} – ${formatDate(e.endDate)}` : formatDate(e.date);
@@ -78,16 +90,17 @@ export function openEcheances(rerender) {
 export function echeanceForm(exam, defaults = {}) {
   const cur = exam || {};
   let kind = cur.kind || KINDS.find(k => k[0] === cur.icon)?.[2] || 'examen';
+  const shownKinds = KINDS.filter(k => ['concours', 'examen', 'oral', 'autre', kind].includes(k[2]));
   let mode = exam ? examMode(cur) : 'time';
   let perDay = !!(cur.days && Object.keys(cur.days).length);
   const days = { ...(cur.days || {}) };
   const inName = el('input', { type: 'text', value: cur.name || defaults.name || '', placeholder: 'Ex. Partiel de maths' });
   const inDate = el('input', { type: 'date', value: cur.date || defaults.date || '' });
   const inEndDate = el('input', { type: 'date', value: cur.endDate || '' });
-  const inStart = el('input', { type: 'time', value: cur.start || '' });
-  const inEnd = el('input', { type: 'time', value: cur.end || '' });
+  const inStart = timeInput(cur.start);
+  const inEnd = timeInput(cur.end);
   const inDur = el('input', { type: 'number', min: '5', step: '5', inputmode: 'numeric', placeholder: 'min', value: cur.start && cur.end ? String(toMin(cur.end) - toMin(cur.start)) : '' });
-  const kinds = el('div', { class: 'pl-cats', role: 'radiogroup', 'aria-label': 'Type' }, KINDS.map(([ic, label, k]) => el('button', {
+  const kinds = el('div', { class: 'pl-cats', role: 'radiogroup', 'aria-label': 'Type' }, shownKinds.map(([ic, label, k]) => el('button', {
     type: 'button', role: 'radio', 'data-k': k, class: 'pl-cat' + (k === kind ? ' on' : ''), 'aria-checked': String(k === kind),
     onclick: () => { kind = k; kinds.querySelectorAll('.pl-cat').forEach(b => { const on = b.dataset.k === k; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }); }
   }, [el('span', { html: iconHtml(ic) }), ' ' + label])));
@@ -115,7 +128,7 @@ export function echeanceForm(exam, defaults = {}) {
     if (!list.length) { rows.appendChild(el('div', { class: 'pl-hint' }, 'Choisis d’abord les dates de début et de fin.')); return; }
     rows.appendChild(el('div', { class: 'pl-hint' }, 'Laisse vide pour une journée entière sans horaire.'));
     for (const d of list) {
-      const st = el('input', { type: 'time', value: days[d]?.start || '', 'aria-label': 'Début' }), en = el('input', { type: 'time', value: days[d]?.end || '', 'aria-label': 'Fin' });
+      const st = timeInput(days[d]?.start, 'Début'), en = timeInput(days[d]?.end, 'Fin');
       const upd = () => { if (st.value || en.value) days[d] = { start: st.value, end: en.value }; else delete days[d]; };
       st.addEventListener('change', upd); en.addEventListener('change', upd);
       rows.appendChild(el('div', { class: 'pl-block-row' }, [el('span', { class: 'ech-dl' }, new Date(d + 'T00:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })), st, en]));
@@ -160,7 +173,9 @@ export function echeanceForm(exam, defaults = {}) {
     }
     return rec;
   };
-  return { node, build };
+  if (defaults.noKind) node.firstChild.hidden = true;   // D197 : le type est déjà choisi dans l'éditeur du créneau
+  const setKind = (k) => { kind = k; };
+  return { node, build, setKind };
 }
 
 // Création / modification d'une échéance personnelle (fenêtre) ; `defaults.date` pré-remplit la date.
@@ -175,7 +190,7 @@ export function openEcheanceEditor(exam, done, defaults = {}) {
   const remove = async () => { await dbDelete('exams', exam.id); close(); await done?.(); };
   close = modal(exam ? 'Modifier l\u2019échéance' : 'Nouvelle échéance', el('div', { class: 'pl-form' }, [
     form.node,
-    el('button', { class: 'btn primary full', onclick: save }, 'Enregistrer'),
-    exam && !isSeed(exam) ? el('button', { class: 'btn full danger', onclick: remove }, 'Supprimer') : null
+    el('button', { class: 'btn primary full pl-act', onclick: save }, 'Enregistrer'),
+    exam && !isSeed(exam) ? el('button', { class: 'btn full danger pl-act', onclick: remove }, 'Supprimer') : null
   ]));
 }
