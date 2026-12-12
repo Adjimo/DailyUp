@@ -272,7 +272,7 @@ export async function renderDayDashboard(root, todo) {
       if (useTimer) {
         const on = running?.subject === key;
         const btn = el('button', { type: 'button', class: 'sub-timer' + (on ? ' on' : ''), 'aria-label': `${on ? 'Arrêter' : 'Lancer'} le chronomètre ${meta.label}` });
-        const paint = () => { btn.textContent = on ? `■ ${clockText(timerSeconds(running))}` : `▶ ${minutes ? formatMinutes(minutes) : 'Lancer'}`; };
+        const paint = () => { btn.textContent = on ? clockText(timerSeconds(running)) : (minutes ? formatMinutes(minutes) : '0'); };
         paint();
         if (on) { const iv = setInterval(() => { if (!btn.isConnected) return clearInterval(iv); paint(); }, 1000); }
         btn.addEventListener('click', async () => {
@@ -282,6 +282,8 @@ export async function renderDayDashboard(root, todo) {
           render();
           if (res) showToast({ type: 'xp', title: res.minutes ? 'Temps ajouté' : 'Trop court', text: res.minutes ? `${SUBJECTS[res.subject]?.label || workEntryMeta(res.subject, SUBJECTS).label} : +${formatMinutes(res.minutes)}` : 'Moins d’une minute, non compté.' });
         });
+        sub.addEventListener('click', () => btn.click());   // toute la ligne est touchable
+        btn.addEventListener('click', (e) => e.stopPropagation());
         sub.appendChild(btn); grid.appendChild(sub);
         continue;
       }
