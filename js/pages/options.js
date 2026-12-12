@@ -17,10 +17,22 @@ import { APP_VERSION, IS_ADMIN } from '../core/state.js';
 
 export function renderOptions(root) {
   const page = el('div', { class: 'page' });
+  // D200 : les dépliants (et « Réglages avancés ») gardent leur état ouvert/fermé quand la page se redessine (interrupteur, bouton, rechargement), ainsi que la position de défilement.
+  const KEY = 'dupOptOpen', openSet = () => { try { return new Set(JSON.parse(sessionStorage.getItem(KEY) || '[]')); } catch (e) { return new Set(); } };
+  const keyOf = (d) => d.querySelector(':scope > summary')?.textContent.trim().slice(0, 60);
+  page.addEventListener('toggle', (e) => {
+    const d = e.target, k = d instanceof HTMLDetailsElement ? keyOf(d) : null;
+    if (!k) return;
+    const s = openSet(); d.open ? s.add(k) : s.delete(k);
+    try { sessionStorage.setItem(KEY, JSON.stringify([...s])); } catch (err) { /* stockage indisponible : l'état n'est pas gardé */ }
+  }, true);
+  const restoreOpen = (n) => { const s = openSet(); for (const d of [n, ...(n.querySelectorAll ? n.querySelectorAll('details') : [])]) if (d instanceof HTMLDetailsElement && !d.open && s.has(keyOf(d))) d.open = true; };
+  new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach(restoreOpen))).observe(page, { childList: true, subtree: true });
   page.appendChild(el('div', { class: 'flex between mb-3' }, [
     el('button', { class: 'btn ghost sm', onclick: () => navigate('home') }, '← Accueil'),
     el('h1', { class: 'opt-title', html: iconHtml('gear') + ' Options' })
   ]));
+  const keepScroll = async (go) => { const v = document.getElementById('view'), y = [window.scrollY, v?.scrollTop || 0]; await go(); window.scrollTo(0, y[0]); if (v) v.scrollTop = y[1]; };
   // Dépliant standard : bande + contenu rempli une fois les préférences chargées
   const fold = (icon, title, fill, attrs = {}) => {
     const d = el('details', { class: 'card mb-3 cs-fold opt-fold', ...attrs }, [el('summary', { class: 'cs-fold-head', html: iconHtml(icon) + '<span>' + title + '</span>' })]);
@@ -45,7 +57,7 @@ export function renderOptions(root) {
   }).catch(err => console.error('Mes sports', err));
   page.appendChild(formationFold);
   // 2. Mon rythme : calendrier, emploi du temps, horaires (E7 L3 : calendrier et emploi du temps s'ouvrent d'ici).
-  const rerenderHere = () => navigate('options');
+  const rerenderHere = () => keepScroll(() => navigate('options'));
   const linkRow = (attr, icon, title, hint, open) => el('button', { type: 'button', class: 'opt-link-row', [attr]: '1', 'aria-label': `${title} : ${hint}`, onclick: open }, [
     el('span', { html: iconHtml(icon) }), el('span', { class: 'opt-link-t' }, [el('b', {}, title), el('small', { class: 'mute' }, hint)]), el('span', { class: 'opt-link-go', html: iconHtml('chevr') })
   ]);
@@ -80,7 +92,7 @@ export function renderOptions(root) {
       el('button', { type: 'button', class: 'sw' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': title, onclick: async () => {
         await savePrefs({ [key]: !prefsNow()[key] });
         if (after) await after();
-        navigate('options');
+        keepScroll(() => navigate('options'));
       } }, [el('span', { class: 'sw-knob' })])
     ]);
   };

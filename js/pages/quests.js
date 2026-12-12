@@ -272,7 +272,7 @@ export async function renderDayDashboard(root, todo) {
       if (useTimer) {
         const on = running?.subject === key;
         const btn = el('button', { type: 'button', class: 'sub-timer' + (on ? ' on' : ''), 'aria-label': `${on ? 'Arrêter' : 'Lancer'} le chronomètre ${meta.label}` });
-        const paint = () => { btn.textContent = on ? clockText(timerSeconds(running)) : (minutes ? formatMinutes(minutes) : '0'); };
+        const paint = () => { btn.innerHTML = `<span class="st-t">${on ? clockText(timerSeconds(running)) : (minutes ? formatMinutes(minutes) : '0')}</span><span class="st-a">${on ? '■ Arrêter' : '▶ Lancer'}</span>`; };
         paint();
         if (on) { const iv = setInterval(() => { if (!btn.isConnected) return clearInterval(iv); paint(); }, 1000); }
         btn.addEventListener('click', async () => {
