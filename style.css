@@ -2465,6 +2465,8 @@ input[type=range] { pointer-events: none; }
 .pl-form [hidden], .pl-form-in[hidden], .pl-field[hidden] { display: none !important; }   /* D197 : un bloc masqué le reste vraiment */
 .pl-row2 > *, .pl-row2 input { min-width: 0; }
 
-/* D199 : chronomètre de travail (Aujourd'hui). */
-.sub-timer { width: 100%; min-height: 48px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2, var(--surface)); color: var(--text); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
-.sub-timer.on { background: var(--accent); border-color: var(--accent); color: #1a1a1a; }
+/* D199 : le chrono n'est pas un bouton : on touche la ligne de la matière, et le temps s'affiche comme dans l'ancien champ. */
+.sub-timer { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-family: var(--font-mono); font-size: 0.85rem; font-weight: 500; text-align: right; color: var(--gold); min-width: 58px; flex: none; font-variant-numeric: tabular-nums; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sub-timer.on { color: var(--accent); font-weight: 700; }
+.sub:has(.sub-timer) { cursor: pointer; }
+.sub:has(.sub-timer.on) { border-color: var(--accent); }
