@@ -53,8 +53,8 @@ export function applyTheme(t = themeNow()) {
 // Couleurs du planning : catégories modifiables (cours, colle, DS, temps libre) + « autre » pour les créneaux ajoutés.
 export const PLAN_CATS = [
   { key: 'cours', label: 'Cours', def: '#8C8579' },
-  { key: 'colle', label: 'Colle', def: '#C8814A' },
-  { key: 'ds',    label: 'DS',    def: '#D95F36' },
+  { key: 'colle', label: 'Oral', def: '#C8814A' },
+  { key: 'ds',    label: 'Examen', def: '#D95F36' },
   { key: 'echeance', label: 'Échéance', def: '#E3B089' },
   { key: 'pause', label: 'Pause repas', def: '#7A7468' },
   { key: 'libre', label: 'Temps libre', def: '#6F6859' },
