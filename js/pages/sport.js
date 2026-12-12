@@ -49,10 +49,19 @@ export async function renderSport(root) {
   // Un seul bouton « + Sortie » : un petit menu propose l'import d'un GPX ou la saisie manuelle.
   const fileInput = el('input', { type: 'file', accept: '.gpx', hidden: 'true' });
   fileInput.addEventListener('change', onGpxFile);
+  // D198 : GPX seulement si la course fait partie de mes sports ; une seule saisie manuelle, puis le choix du sport parmi les miens.
+  const mine = State._userSports || [];
+  const chooseManual = async () => {
+    let id = mine.length === 1 ? mine[0] : null;
+    if (!id) {
+      const catalog = State._sportCatalog || (State._sportCatalog = await getSportCatalog());
+      id = await pickOption({ title: 'Quel sport ?', options: mine.map(i => ({ value: i, label: catalog.get(i)?.label?.fr || i })) });
+    }
+    if (id === 'course') openManualActivity(); else if (id) openSeance(null, id);
+  };
   const menu = el('div', { class: 'sp-add-menu hidden', role: 'menu' }, [
-    ...(hidden.has('course') ? [] : [el('button', { type: 'button', class: 'sp-add-item', role: 'menuitem', onclick: () => { closeMenu(); fileInput.click(); }, html: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Course : importer un GPX</span>' }),
-    el('button', { type: 'button', class: 'sp-add-item', role: 'menuitem', onclick: () => { closeMenu(); openManualActivity(); }, html: iconHtml('pencil') + '<span>Course : saisie à la main</span>' })]),
-    el('button', { type: 'button', class: 'sp-add-item', role: 'menuitem', onclick: () => { closeMenu(); openSeance(); }, html: iconHtml('bolt') + '<span>Autre sport : saisir une séance</span>' })
+    ...(mine.includes('course') ? [el('button', { type: 'button', class: 'sp-add-item', role: 'menuitem', onclick: () => { closeMenu(); fileInput.click(); }, html: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Importer un GPX</span>' })] : []),
+    el('button', { type: 'button', class: 'sp-add-item', role: 'menuitem', onclick: () => { closeMenu(); chooseManual(); }, html: iconHtml('pencil') + '<span>Saisie manuelle</span>' })
   ]);
   const addBtn = el('button', { type: 'button', class: 'btn-gpx', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Ajouter une séance' });
   addBtn.innerHTML = `<span style="font-size:1.15rem;font-weight:700;line-height:1;">+</span><span>Séance</span>`;
@@ -75,7 +84,7 @@ export async function renderSport(root) {
     const empty = el('div', { class: 'card center', style: 'padding:40px; text-align:center;', html: `
       <div class="text-2xl mb-2">${iconHtml('peak')}</div>
       <h3 class="mb-2">Aucune séance</h3>
-      <div class="dim text-sm">Utilise « + Séance » en haut pour importer un GPX, saisir une course ou une séance d'un autre sport.</div>
+      <div class="dim text-sm">Utilise « + Séance » en haut pour saisir une séance ou, si tu cours, importer un GPX.</div>
     `});
     page.appendChild(empty);
   } else if (!State.currentActivity || hidden.has(State.currentActivity.sport || 'course')) State.currentActivity = [...shown].sort((a, b) => b.date.localeCompare(a.date))[0];   // par défaut : la dernière sortie
@@ -510,13 +519,13 @@ const seanceLabel = (id) => State._sportCatalog?.get(id)?.label?.fr || id;
 const seanceLine = (a) => (State._sportCatalog ? seanceSummary(State._sportCatalog, a) : '') || seanceLabel(a.sport);
 
 // Fenêtre « Séance » : choix du sport, puis champs de ses métriques (catalogue). `existing` = séance à modifier.
-async function openSeance(existing = null) {
+async function openSeance(existing = null, presetSport = null) {
   const catalog = State._sportCatalog || (State._sportCatalog = await getSportCatalog());
-  const sports = seanceSports(catalog).filter(s => s.id === existing?.sport || !State._hiddenSports?.has(s.id));
+  const sports = seanceSports(catalog).filter(s => s.id === existing?.sport || (State._userSports || []).includes(s.id));   // D198 : mes sports seulement
   const overlay = el('div', { class: 'gpx-preview-overlay' });
   const modal = el('div', { class: 'gpx-preview-modal' });
   const today = todayKey(new Date());
-  const cur = existing?.sport || sports[0]?.id;
+  const cur = existing?.sport || (sports.some(s => s.id === presetSport) ? presetSport : sports[0]?.id);
   modal.innerHTML = `
     <div class="gpx-preview-head">
       <div class="gpx-preview-title"><span class="gpx-preview-icon">${iconHtml('bolt')}</span><span>${existing ? 'Modifier la séance' : 'Ajouter une séance'}</span></div>
