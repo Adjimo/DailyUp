@@ -2459,3 +2459,8 @@ input[type=range] { pointer-events: none; }
 [data-opt-formation] .cs-group-head { color: var(--text); font-weight: 500; font-size: .9rem; padding-top: 8px; padding-bottom: 8px; }
 [data-opt-formation] .cs-group + * { margin-top: 8px; }
 [data-opt-formation] [data-sport-row] { padding: 2px 0 !important; }
+
+/* D197 : boutons d'action des créneaux, faciles à toucher. */
+.pl-form .btn.pl-act { min-height: 56px; font-size: 1.05rem; margin-top: 8px; }
+.pl-form [hidden], .pl-form-in[hidden], .pl-field[hidden] { display: none !important; }   /* D197 : un bloc masqué le reste vraiment */
+.pl-row2 > *, .pl-row2 input { min-width: 0; }
