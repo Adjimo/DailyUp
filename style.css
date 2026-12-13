@@ -2465,11 +2465,10 @@ input[type=range] { pointer-events: none; }
 .pl-form [hidden], .pl-form-in[hidden], .pl-field[hidden] { display: none !important; }   /* D197 : un bloc masqué le reste vraiment */
 .pl-row2 > *, .pl-row2 input { min-width: 0; }
 
-/* D199/D200 : chrono = temps + petite action explicite (▶ Lancer / ■ Arrêter) ; toute la ligne reste touchable. */
-.sub-timer { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; background: none; border: 0; padding: 0; margin: 0; color: var(--gold); min-width: 0; flex: none; cursor: pointer; -webkit-tap-highlight-color: transparent; font-variant-numeric: tabular-nums; }
+/* D199-D201 : chrono = temps + grande icône ▶ / ■ ; toute la ligne reste touchable. */
+.sub-timer { display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 0; padding: 0; margin: 0; color: var(--gold); flex: none; cursor: pointer; -webkit-tap-highlight-color: transparent; font-variant-numeric: tabular-nums; }
 .sub-timer .st-t { font-family: var(--font-mono); font-size: 0.9rem; font-weight: 600; line-height: 1.1; }
-.sub-timer .st-a { font-size: 0.6rem; font-weight: 700; white-space: nowrap; color: var(--text-dim); padding: 1px 5px; border-radius: 999px; border: 1px solid var(--border); }
-.sub-timer.on { color: var(--accent); }
-.sub-timer.on .st-a { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); }
+.sub-timer svg { display: block; color: var(--text-dim); }
+.sub-timer.on, .sub-timer.on svg { color: var(--accent); }
 .sub:has(.sub-timer) { cursor: pointer; }
-.sub:has(.sub-timer.on) { border-color: var(--accent); }
+.sub.timing { border-color: var(--accent); }
