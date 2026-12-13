@@ -50,11 +50,13 @@ export function renderOptions(root) {
   formationFold.appendChild(el('div', { class: 'cs-card' }, [formationHolder, sub('Objectifs'), goalsHolder]));
   formationFold.lastChild.appendChild(sportsSec);
   formationFold.lastChild.prepend(sub('Formation'));   // D196 : chaque catégorie a son intitulé
-  loadPrefs().then(() => {   // D194 : « Mes sports », seulement si le sport est activé
+  const refreshSports = () => {   // D194 : « Mes sports », seulement si le sport est activé
+    sportsSec.replaceChildren();
     if (!prefsNow().sport) return;
     sportsSec.append(sub('Mes sports'), sportsHolder);
     return renderMySports(sportsHolder);
-  }).catch(err => console.error('Mes sports', err));
+  };
+  loadPrefs().then(refreshSports).catch(err => console.error('Mes sports', err));
   page.appendChild(formationFold);
   // 2. Mon rythme : calendrier, emploi du temps, horaires (E7 L3 : calendrier et emploi du temps s'ouvrent d'ici).
   const rerenderHere = () => keepScroll(() => navigate('options'));
@@ -72,7 +74,7 @@ export function renderOptions(root) {
   // Apparence : mode sombre (par défaut) ou clair, puis palette d'accent (E7 L3b, R11 : « Couleurs » n'est plus un dépliant à part). Rechargement pour tout recolorer d'un coup.
   page.appendChild(fold('sunrise', 'Apparence', () => {
     const cur = prefsNow().theme, pal = prefsNow().palette;
-    const seg = (val, label) => el('button', { type: 'button', class: 'pl-seg' + (cur === val ? ' active' : ''), 'aria-pressed': String(cur === val), onclick: async () => { await savePrefs({ theme: val }); location.reload(); } }, label);
+    const seg = (val, label) => el('button', { type: 'button', class: 'pl-seg' + (cur === val ? ' active' : ''), 'aria-pressed': String(cur === val), onclick: async (e) => { const me = e.currentTarget, row = me.parentNode; await savePrefs({ theme: val }); row.querySelectorAll('.pl-seg').forEach(b => { const on = b === me; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }); } }, label);   // D201 : thème appliqué sur place
     return [
       el('div', { class: 'opt-sub' }, 'Thème'),
       el('div', { class: 'pl-scope opt-theme' }, [seg('dark', 'Sombre'), seg('light', 'Clair')]),
@@ -89,10 +91,13 @@ export function renderOptions(root) {
     const on = prefsNow()[key];
     return el('div', { class: 'flex between opt-sw-line', style: 'align-items:center; padding: 8px 0;' }, [
       el('span', { class: 'opt-sw-label', style: 'display:flex; align-items:center; gap:10px;' }, [el('span', { html: iconHtml(icon) }), el('span', {}, title)]),
-      el('button', { type: 'button', class: 'sw' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': title, onclick: async () => {
+      el('button', { type: 'button', class: 'sw' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': title, onclick: async (e) => {
+        const b = e.currentTarget;   // D201 : mise à jour sur place, la page ne se redessine pas
         await savePrefs({ [key]: !prefsNow()[key] });
+        const v = !!prefsNow()[key];
+        b.classList.toggle('on', v); b.setAttribute('aria-checked', String(v));
         if (after) await after();
-        keepScroll(() => navigate('options'));
+        if (key === 'sport') refreshSports();
       } }, [el('span', { class: 'sw-knob' })])
     ]);
   };
